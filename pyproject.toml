@@ -1,6 +1,6 @@
 [project]
 name = "stepwise-app"
-version = "0.3.0"
+version = "0.4.0"
 description = "Runs a command-line coding agent and manages its life."
 requires-python = "==3.12.*"
 license = "MIT"

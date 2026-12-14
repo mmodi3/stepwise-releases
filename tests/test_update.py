@@ -14,13 +14,13 @@ from stepwise_app.update import Updates, is_newer, numbers
 from test_server import auth, play
 
 RELEASE: dict[str, Any] = {
-    "tag_name": "v0.4.0",
-    "html_url": "https://github.com/mmodi3/stepwise-releases/releases/tag/v0.4.0",
+    "tag_name": "v9.9.0",
+    "html_url": "https://github.com/mmodi3/stepwise-releases/releases/tag/v9.9.0",
     "assets": [
-        {"name": "Stepwise-0.4.0.zip", "browser_download_url": "https://x/Stepwise-0.4.0.zip"},
-        {"name": "Stepwise-0.4.0.dmg", "browser_download_url": "https://x/Stepwise-0.4.0.dmg"},
-        {"name": "Stepwise-0.4.0.msi", "browser_download_url": "https://x/Stepwise-0.4.0.msi"},
-        {"name": "Stepwise-0.4.0.exe", "browser_download_url": "https://x/Stepwise-0.4.0.exe"},
+        {"name": "Stepwise-9.9.0.zip", "browser_download_url": "https://x/Stepwise-9.9.0.zip"},
+        {"name": "Stepwise-9.9.0.dmg", "browser_download_url": "https://x/Stepwise-9.9.0.dmg"},
+        {"name": "Stepwise-9.9.0.msi", "browser_download_url": "https://x/Stepwise-9.9.0.msi"},
+        {"name": "Stepwise-9.9.0.exe", "browser_download_url": "https://x/Stepwise-9.9.0.exe"},
     ],
 }
 
@@ -63,9 +63,9 @@ def test_a_newer_release_is_found() -> None:
     net = Net()
     answer = Updates(net, Clock()).check("0.3.0", "mmodi3/stepwise-releases", platform="darwin")
     assert net.asked == ["https://api.github.com/repos/mmodi3/stepwise-releases/releases/latest"]
-    assert answer["latest"] == "0.4.0" and answer["newer"] is True
+    assert answer["latest"] == "9.9.0" and answer["newer"] is True
     assert answer["page"] == RELEASE["html_url"]
-    assert answer["download"] == "https://x/Stepwise-0.4.0.dmg"
+    assert answer["download"] == "https://x/Stepwise-9.9.0.dmg"
     assert answer["error"] is None and answer["current"] == "0.3.0"
     assert answer["checked"].startswith("2027-") and "+00:00" in answer["checked"]
     assert set(answer) == {"current", "latest", "newer", "page", "download", "checked", "error"}
@@ -75,13 +75,13 @@ def test_the_download_is_the_one_for_this_computer() -> None:
     def download(platform: str) -> str | None:
         return Updates(Net(), Clock()).check("0.3.0", "a/b", platform=platform)["download"]
 
-    assert download("darwin") == "https://x/Stepwise-0.4.0.dmg"
-    assert download("win32") == "https://x/Stepwise-0.4.0.exe"
+    assert download("darwin") == "https://x/Stepwise-9.9.0.dmg"
+    assert download("win32") == "https://x/Stepwise-9.9.0.exe"
     assert download("linux") is None
     only_msi = {**RELEASE, "assets": [RELEASE["assets"][2]]}
     assert (
         Updates(Net(only_msi), Clock()).check("0", "a/b", platform="win32")["download"]
-        == "https://x/Stepwise-0.4.0.msi"
+        == "https://x/Stepwise-9.9.0.msi"
     )
     unsafe = {**RELEASE, "assets": [{"name": "a.dmg", "browser_download_url": "file:///etc"}]}
     assert Updates(Net(unsafe), Clock()).check("0", "a/b", platform="darwin")["download"] is None
@@ -141,7 +141,7 @@ def test_the_route(tmp_path: Path) -> None:
         it.updates = Updates(net)
         found = (await web.get("/api/update", headers=auth(it))).json()
         assert found["current"] == __version__
-        assert found["latest"] == "0.4.0" and found["newer"] is True
+        assert found["latest"] == "9.9.0" and found["newer"] is True
         assert net.asked[-1].startswith("https://api.github.com/repos/mmodi3/stepwise-releases/")
         await web.post(
             "/api/settings", json={"values": {"update_repo": "me/mine"}}, headers=auth(it)
@@ -161,4 +161,4 @@ def test_the_default_fetcher_is_not_used_by_tests(monkeypatch: pytest.MonkeyPatc
 
     monkeypatch.setattr("urllib.request.urlopen", refuse)
     answer = Updates(Net(), Clock()).check("0.3.0", "a/b")
-    assert answer["latest"] == "0.4.0"
+    assert answer["latest"] == "9.9.0"

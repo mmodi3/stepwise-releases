@@ -153,7 +153,8 @@ def test_the_first_address_is_found() -> None:
     assert first_url("none") is None
     assert first_url("http://no.example https://a.example/x?y=1.") == "https://a.example/x?y=1"
     assert (
-        first_url("see (https://a.example/reviews/1) and https://b.example") == "https://a.example/reviews/1"
+        first_url("see (https://a.example/reviews/1) and https://b.example")
+        == "https://a.example/reviews/1"
     )
 
 
