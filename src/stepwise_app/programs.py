@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import logging
 import os
 import re
 import subprocess
@@ -13,6 +14,8 @@ from pathlib import Path
 from stepwise_app.agent import AgentError
 from stepwise_app.models import Outcome
 from stepwise_app.process_tree import ProcessTree, capture, start_options
+
+log = logging.getLogger(__name__)
 
 _KEEP = 20_000
 """Characters of output kept: the end, where the reason for a failure usually is."""
@@ -83,14 +86,17 @@ def _shell_path() -> list[str]:
     env = {key: value for key, value in os.environ.items() if not key.startswith("STEPWISE_")}
     try:
         done = subprocess.run(
-            [shell, "-ilc", f'printf "{_MARK}%s{_MARK}" "$PATH"'],
+            # A login shell, not an interactive one: what an interactive one starts can stop to
+            # ask for a password or a security key, and nobody is there to answer.
+            [shell, "-lc", f'printf "{_MARK}%s{_MARK}" "$PATH"'],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=10,
             env=env,
         )
         folders = path_in_output(done.stdout.decode("utf-8", "replace"))
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired) as error:
+        log.info("no PATH from the login shell %s: %s", shell, error)
         folders = []
     _shell_cache = (time.monotonic(), folders)
     return folders
@@ -120,6 +126,9 @@ def _usual() -> list[Path]:
     else:
         folders += [Path("/opt/homebrew/bin"), Path("/usr/local/bin"), Path("/usr/bin")]
         folders += [home / ".npm-global" / "bin", home / ".claude" / "local"]
+        # Tool managers keep their programs in a hidden folder of their own, like ~/.tool/bin,
+        # and add it to PATH in a start-up file a login shell may not read.
+        folders += sorted(place for place in home.glob(".*/bin") if place.is_dir())
         # nvm keeps each Node version, and what npm installed with it, in its own folder.
         nvm = sorted((home / ".nvm" / "versions" / "node").glob("v*"), reverse=True)
         folders += [version / "bin" for version in nvm]

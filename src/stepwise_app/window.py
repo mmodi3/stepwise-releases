@@ -172,6 +172,7 @@ def _open_window(backend: Backend, debug: bool = False) -> bool:
         def begin() -> None:
             started.append(backend.start())
             window.load_url(started[0])
+            log.info("window open")
 
         # private_mode: the page keeps nothing on disk.
         view.start(begin, gui="edgechromium" if sys.platform == "win32" else None, debug=debug)

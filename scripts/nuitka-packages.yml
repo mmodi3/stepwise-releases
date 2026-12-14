@@ -1,0 +1,10 @@
+# Nuitka's changes to other packages' code as it compiles them. See the Nuitka package
+# configuration docs: https://nuitka.net/user-documentation/nuitka-package-config.html
+---
+- module-name: 'PyObjCTools.AppHelper'
+  anti-bloat:
+    - description: 'objc.super with no arguments looks for self in the calling frame, which a
+        compiled function does not show ("super(): arg[0] deleted"), so the window never opened.
+        Give it the class and self. Neither class is subclassed.'
+      replacements_plain:
+        'self = super().init()': 'self = super(type(self), self).init()'

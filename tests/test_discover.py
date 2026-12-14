@@ -194,3 +194,17 @@ def test_a_login_shell_path_is_read_from_noisy_output() -> None:
     noisy += "__stepwise_path__"
     assert programs.path_in_output(noisy) == ["/a/bin", "/Users/me/.nvm/versions/node/v22/bin"]
     assert programs.path_in_output("no marks here") == []
+
+
+def test_a_tool_managers_hidden_folder_is_searched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Programs that a tool manager keeps in ~/.<name>/bin are found from Finder too."""
+    if sys.platform == "win32":
+        pytest.skip("a Mac and Linux place")
+    (tmp_path / ".some-tool" / "bin").mkdir(parents=True)
+    (tmp_path / ".empty").mkdir()
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    folders = programs.search_folders()
+    assert tmp_path / ".some-tool" / "bin" in folders
+    assert tmp_path / ".empty" / "bin" not in folders

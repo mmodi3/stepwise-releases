@@ -113,6 +113,9 @@ def main() -> int:
             f"--macos-app-version={VERSION}",
             "--macos-signed-app-name=app.stepwise.desktop",
             "--include-package=webview.platforms.cocoa",  # pywebview picks it by name
+            f"--macos-app-icon={ROOT / 'assets' / 'Stepwise.icns'}",
+            # Changes made to other packages' code as it is compiled (see the file).
+            f"--user-package-configuration-file={ROOT / 'scripts' / 'nuitka-packages.yml'}",
         ]
     else:
         # The Microsoft compiler must already be here. With no one to say yes, Nuitka's

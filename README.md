@@ -18,6 +18,17 @@ version that passes your checks. It runs the Claude Code you already have.
 - One pull request per change: a branch in your repo, and a push only when you press it.
 - While it waits for you, no agent runs.
 
+## Install
+
+On a Mac (Apple silicon), in Terminal:
+
+    curl -fsSL https://raw.githubusercontent.com/mmodi3/stepwise-releases/main/install.sh | sh
+
+This installs or updates Stepwise in Applications and opens it. Needs Git and Claude Code
+(signed in). Releases are also on the [releases page](../../releases/latest).
+
+Stepwise is open source under the [MIT license](LICENSE).
+
 ## How it works
 
 ```mermaid
@@ -56,9 +67,8 @@ flowchart LR
 
 Needs Windows or a Mac, Git and Claude Code (signed in). To run from source, also uv and Node.js.
 
-On a Mac, download `Stepwise-<version>.dmg` from the [latest release](../../releases/latest), open it
-and drag Stepwise to Applications. It is not notarized, so the first time
-right-click it and choose Open (or run `xattr -dr com.apple.quarantine /Applications/Stepwise.app`).
+The app is not notarized, so a disk image downloaded in a browser is blocked on its first start
+(System Settings, Privacy & Security, Open Anyway); the installer above avoids that.
 Data is kept in `~/Library/Application Support/Stepwise`.
 
     uv run scripts/build.py --ui    # once, and after changes in ui/

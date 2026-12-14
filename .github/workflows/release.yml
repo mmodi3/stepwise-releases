@@ -116,6 +116,22 @@ jobs:
             exit 1
           }
           echo "ok"
+          # The real window, as a person opens it. The tests above drive the page in a browser,
+          # so only this shows that the Mac's web view starts in the compiled app.
+          home="$(mktemp -d)"
+          STEPWISE_HOME="$home" "$drop/Stepwise.app/Contents/MacOS/stepwise-app" > "$LOGS/window.txt" 2>&1 &
+          app=$!
+          for _ in $(seq 1 90); do
+            grep -qE "window open|no window" "$home/logs/stepwise.log" 2> /dev/null && break
+            sleep 1
+          done
+          kill "$app" 2> /dev/null || true
+          if ! grep -q "window open" "$home/logs/stepwise.log" 2> /dev/null; then
+            cat "$home/logs/stepwise.log" "$LOGS/window.txt" 2> /dev/null || true
+            echo "::error::The window did not open"
+            exit 1
+          fi
+          echo "the window opens"
 
       - name: Tests of the compiled app (names of failures only)
         working-directory: source
