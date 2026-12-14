@@ -139,7 +139,7 @@ def test_the_whole_flow(page: Page, repo: Path) -> None:
     expect(side.locator(".cm-deletedChunk").first).to_contain_text("return 'hi'")
     expect(side).to_contain_text("return 'hello'")
     expect(side.locator(".cm-deletedChunk").first).to_have_css(
-        "background-color", "rgb(61, 32, 35)"
+        "background-color", "rgb(63, 34, 38)"
     )
     shot(page, "step-review")
     side.get_by_role("button", name="Accept").click()

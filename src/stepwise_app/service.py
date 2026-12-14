@@ -142,12 +142,21 @@ class Service:
         return agents
 
     async def use_agent(self, program: Path, *, remember: bool = True) -> None:
+        program = program.expanduser()
+        how = "In Terminal, `which claude` prints the right path: paste it here."
+        if program.suffix == ".app" or await asyncio.to_thread(program.is_dir):
+            raise Refused(f"That is an app or a folder, not the claude command. {how}")
+        if not await asyncio.to_thread(program.is_file):
+            raise Refused(f"There is no program at {program}. {how}")
         real = await asyncio.to_thread(program.resolve)
         for repo in self.store.repos():
             if real.is_relative_to(repo.path):
                 raise Refused("A program inside a repo is not used as the agent.")
         if await asyncio.to_thread(look_at, program) is None:
-            raise Refused("That program is not Claude Code, or it does not run.")
+            raise Refused(
+                f"{program.name} did not answer `--version` as Claude Code does, or it did not run. "
+                + how
+            )
         self.store.set("agent", str(program))
         self.agent.chosen, self.agent.unsure = str(program), False
         if remember:

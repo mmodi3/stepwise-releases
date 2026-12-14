@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { get, post } from "./api";
 import type { Settings, ThemeSetting } from "./types";
+import { Icon } from "./Icon";
 
 const query = matchMedia("(prefers-color-scheme: light)");
 const system = () => (query.matches ? "light" : "dark");
@@ -48,7 +49,7 @@ export function ThemeButton() {
         void post("settings", { values: { theme: other } }).catch(() => undefined);
       }}
     >
-      {theme === "dark" ? "☀" : "☾"}
+      <Icon name={theme === "dark" ? "sun" : "moon"} />
     </button>
   );
 }

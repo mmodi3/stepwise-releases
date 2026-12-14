@@ -283,6 +283,7 @@ function Canvas(props: GraphProps) {
       elementsSelectable={false}
       minZoom={0.15}
       maxZoom={1.5}
+      proOptions={{ hideAttribution: true }}
     />
   );
 }

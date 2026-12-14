@@ -7,6 +7,7 @@ import { applyTheme } from "./theme";
 import { Download, whenChecked } from "./Update";
 import { LEVELS, THEMES } from "./words";
 import type { About, SettingValues, Settings as Data, ThemeSetting, Update } from "./types";
+import { Brand, Icon } from "./Icon";
 
 type Key = keyof SettingValues;
 type Status = { state: "saving" | "saved" | "error"; text: string };
@@ -240,7 +241,8 @@ export function SettingsView() {
     <div className="home settings">
       <header className="top">
         <a href="#/" title="Back" onClick={(event) => (event.preventDefault(), leaveSettings())}>
-          ← <strong>Stepwise</strong>
+          <Icon name="back" />
+          <Brand />
         </a>
         <span className="space" />
       </header>
@@ -259,6 +261,7 @@ export function SettingsView() {
                 name="claude_path"
                 label="Claude Code program"
                 placeholder="Stepwise finds it itself"
+                note="In Terminal, which claude prints its path. In the file chooser, ⌘⇧. shows hidden folders."
                 resetText="Find it myself"
                 extra={
                   canPick && (

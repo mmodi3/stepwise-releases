@@ -12,6 +12,7 @@ import { ThemeButton } from "./theme";
 import type { Task } from "./types";
 import { Whole } from "./Whole";
 import { savedWords, yourTurn } from "./words";
+import { Brand, Icon } from "./Icon";
 
 type Open = "" | "apply" | "commands" | "own" | "whole" | "keys" | "add" | "rest";
 
@@ -80,7 +81,7 @@ export function TaskView({ id }: { id: string }) {
       <div className="home">
         <header className="top">
           <a href="#/">
-            <strong>Stepwise</strong>
+            <Brand />
           </a>
         </header>
         <main>
@@ -155,7 +156,7 @@ export function TaskView({ id }: { id: string }) {
                 aria-label={wide ? "Make this smaller" : "Make this wider"}
                 onClick={() => setWide(!wide)}
               >
-                {wide ? "⇥" : "⇤"}
+                <Icon name={wide ? "narrow" : "widen"} />
               </button>
               <Panel
                 key={step.id}
@@ -308,7 +309,7 @@ function Top({ task, onOpen }: { task: Task; onOpen: (open: Open) => void }) {
   return (
     <header className="top">
       <a href="#/" title="All tasks">
-        <strong>Stepwise</strong>
+        <Brand />
       </a>
       <span className="dim title">
         {nameOf(task.repo)} / {task.title}
@@ -319,10 +320,10 @@ function Top({ task, onOpen }: { task: Task; onOpen: (open: Open) => void }) {
         {words}
       </span>
       <button className="quiet" title="Keyboard (?)" aria-label="Keyboard" onClick={() => onOpen("keys")}>
-        ⌨
+        <Icon name="keys" />
       </button>
       <button className="quiet" title="Commands" aria-label="Commands" onClick={() => onOpen("commands")}>
-        ⚙
+        <Icon name="gear" />
       </button>
       <span className="switch" role="group" aria-label="How code is accepted">
         <button aria-pressed={!task.auto} disabled={busy} onClick={() => void auto(false)}>
