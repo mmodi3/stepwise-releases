@@ -42,7 +42,7 @@ def check(condition: object, message: str) -> None:
 def launch(exe: Path, home: Path) -> subprocess.Popen[str]:
     env = {**os.environ, "STEPWISE_HOME": str(home)}
     command = [str(exe), "open", "--serve"]
-    if WIN:
+    if sys.platform == "win32":  # spelled out so the type checker follows it
         return subprocess.Popen(
             command,
             stdout=subprocess.PIPE,
@@ -198,7 +198,10 @@ def stop(app: subprocess.Popen[str]) -> str:
     """Ends the app the way a person's Ctrl+C (Ctrl+Break on Windows) does."""
     if app.poll() is not None:
         return f"the app had already ended, with code {app.returncode}"
-    app.send_signal(signal.CTRL_BREAK_EVENT if WIN else signal.SIGINT)
+    if sys.platform == "win32":
+        app.send_signal(signal.CTRL_BREAK_EVENT)
+    else:
+        app.send_signal(signal.SIGINT)
     try:
         app.wait(30)
     except subprocess.TimeoutExpired:

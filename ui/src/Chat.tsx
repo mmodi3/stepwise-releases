@@ -20,7 +20,11 @@ export function Chat(props: {
   const end = useRef<HTMLDivElement>(null);
   const count = task.lines.length;
 
-  useEffect(() => end.current?.scrollIntoView({ block: "nearest" }), [count, task.doing]);
+  useEffect(() => {
+    // A block body: newer browsers return a Promise from scrollIntoView, which React would take
+    // for a cleanup function.
+    end.current?.scrollIntoView({ block: "nearest" });
+  }, [count, task.doing]);
   useEffect(() => {
     if (props.line !== null)
       document.getElementById(`line-${props.line}`)?.scrollIntoView({ block: "nearest" });

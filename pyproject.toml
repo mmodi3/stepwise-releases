@@ -33,6 +33,8 @@ testpaths = ["tests"]
 
 [tool.pyright]
 include = ["src", "tests", "scripts"]
+# Windows-only files: checked on their own with --pythonplatform Windows (see .github/workflows/ci.yml).
+exclude = ["src/stepwise_app/windows_job.py", "scripts/installer.py", "scripts/try_installer.py"]
 typeCheckingMode = "strict"
 pythonVersion = "3.12"
 

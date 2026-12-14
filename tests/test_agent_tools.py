@@ -104,15 +104,25 @@ def test_nothing_before_start(desk: Desk) -> None:
     assert len(desk.task.steps) == 1
 
 
+def _case_insensitive(folder: Path) -> bool:
+    """Whether this file system treats app.py and APP.PY as one file."""
+    return (folder / "app.py").exists() and (folder / "APP.PY").exists()
+
+
 def test_code(desk: Desk) -> None:
     desk.use("plan", steps=[plan("a"), plan("b"), plan("c", "a")])
     desk.task.started = True
     said = desk.use("propose_code", step="a", note="n", files=[edit("app.py", "'hi'", "'x'")])
     assert "now for: b" in said
     assert desk.task.steps[0].status == "waiting"
-    assert "a also changes app.py" in desk.refused(
+    # The same file under another case: one file on Windows and a Mac, two on Linux.
+    other_case = desk.refused(
         "propose_code", step="b", note="n", files=[edit("APP.py", "'hi'", "'y'")]
     )
+    if _case_insensitive(Path(desk.task.copy_path)):
+        assert "a also changes app.py" in other_case
+    else:
+        assert "APP.py does not exist" in other_case
     assert "needs a step" in desk.refused(
         "propose_code", step="c", note="n", files=[edit("app.py", "'hi'", "'y'")]
     )

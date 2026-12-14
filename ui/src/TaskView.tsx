@@ -239,7 +239,10 @@ function UndoBar({ task }: { task: Task }) {
   const [left, setLeft] = useState(0);
   const undo = task.undo;
   useEffect(() => {
-    if (!undo) return setLeft(0);
+    if (!undo) {
+      setLeft(0);
+      return;
+    }
     const until = performance.now() + undo.left * 1000;
     const tick = () => setLeft(Math.max(0, Math.ceil((until - performance.now()) / 1000)));
     tick();

@@ -316,7 +316,9 @@ function CodeBody(props: PanelProps) {
     setStart({ version: wanted, files });
   }, [wanted, details]);
   useEffect(clear, [version]);
-  useEffect(() => onWide(editing), [editing]);
+  useEffect(() => {
+    onWide(editing);
+  }, [editing]);
 
   const act = async (what: string, body: object) => {
     draft.sending();
