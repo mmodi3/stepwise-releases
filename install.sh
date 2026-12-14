@@ -56,5 +56,21 @@ else
   echo "Left $wrapper alone: it is not Stepwise's."
 fi
 
+# Teach Claude Code and Kiro to hand a plan over, where they are installed. Our files only: the
+# command leaves one that someone else wrote alone. Undo: delete the file.
+app="$target/Stepwise.app/Contents/MacOS/stepwise-app"
+for agent in claude kiro; do
+  [ -d "$HOME/.$agent" ] || continue
+  case "$agent" in
+    claude) file="$HOME/.claude/skills/stepwise/SKILL.md" ;;
+    kiro) file="$HOME/.kiro/steering/stepwise.md" ;;
+  esac
+  if "$app" install-skill "--$agent" > /dev/null 2>&1; then
+    echo "Added the stepwise skill for $agent ($file). To undo, delete that file."
+  else
+    echo "Left $file alone: it is not Stepwise's. Run: stepwise install-skill --$agent --force"
+  fi
+done
+
 echo "Stepwise is in $target. Opening it…"
 open "$target/Stepwise.app"
