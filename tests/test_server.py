@@ -293,7 +293,7 @@ def test_the_claude_path_follows_the_agent_choice(
         refused = await web.post(
             "/api/settings", json={"values": {"claude_path": str(other)}}, headers=auth(it)
         )
-        assert refused.status_code == 400 and "not Claude Code" in refused.json()["error"]
+        assert refused.status_code == 400 and "as Claude Code does" in refused.json()["error"]
         assert it.settings.current()["claude_path"] == "" and not it.settings.file.exists()
         good = {"values": {"claude_path": str(program), "model": "m"}}
         got = (await web.post("/api/settings", json=good, headers=auth(it))).json()
