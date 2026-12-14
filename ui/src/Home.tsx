@@ -1,12 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { get, post, useAction, useLive } from "./api";
 import { Dialog, Problem } from "./Dialog";
 import { PlanOffer, usePasted } from "./Plan";
 import { openSettings } from "./nav";
 import { ThemeButton } from "./theme";
-import type { Agents, Home as HomeData, Opened } from "./types";
+import type { Agents, Home as HomeData, Inbox, Opened } from "./types";
 
 export const nameOf = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+
+/** A task from the command line, applied to the form: its id, and what to fill in. */
+type Prefill = Pick<Inbox, "id" | "message" | "plan">;
 
 export function Home() {
   const { lost } = useLive(null);
@@ -15,8 +18,16 @@ export function Home() {
   const [path, setPath] = useState("");
   const [repo, setRepo] = useState<Opened | null>(null);
   const [removing, setRemoving] = useState<HomeData["tasks"][number] | null>(null);
+  const [prefill, setPrefill] = useState<Prefill | null>(null);
+  const [waiting, setWaiting] = useState<Inbox | null>(null);
   const loading = useAction();
   const opening = useAction();
+  // What the interval below needs to know, without starting it over at every key press.
+  const typed = useRef({ message: false, path: false });
+  const seen = useRef(new Set<string>());
+  const busy = useRef(false);
+  const shown = useRef({ repo: false });
+  shown.current.repo = repo !== null;
 
   const load = () => loading.run(async () => setHome(await get<HomeData>("home")));
   useEffect(() => {
@@ -25,13 +36,56 @@ export function Home() {
 
   const open = (folder: string) =>
     opening.run(async () => {
+      typed.current.path = false;
       setPath(folder);
       setRepo(await post<Opened>("repo/open", { path: folder }));
     });
+  const finish = (id: string) => {
+    seen.current.add(id);
+    return post(`inbox/${id}/done`).catch(() => undefined); // gone already is as good as done
+  };
+  const use = (request: Inbox) =>
+    opening.run(async () => {
+      seen.current.add(request.id);
+      setWaiting(null);
+      typed.current.path = false;
+      setPath(request.path);
+      setRepo(await post<Opened>("repo/open", { path: request.path }));
+      setPrefill({ id: request.id, message: request.message, plan: request.plan });
+    });
+  const look = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      const request = await get<Inbox | null>("inbox");
+      if (!request || seen.current.has(request.id)) return;
+      const typing = shown.current.repo ? typed.current.message : typed.current.path;
+      if (typing) {
+        seen.current.add(request.id);
+        setWaiting(request);
+      } else {
+        await use(request);
+      }
+    } catch {
+      // Not answering now: the next look tries again.
+    } finally {
+      busy.current = false;
+    }
+  };
+  useEffect(() => {
+    void look();
+    const timer = window.setInterval(() => void look(), 2000);
+    window.addEventListener("focus", look);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", look);
+    };
+  }, []);
   const pick = () =>
     opening.run(async () => {
       const { path: chosen } = await post<{ path: string | null }>("pick");
       if (!chosen) return;
+      typed.current.path = false;
       setPath(chosen);
       setRepo(await post<Opened>("repo/open", { path: chosen }));
     });
@@ -48,10 +102,40 @@ export function Home() {
       </header>
       <main>
         {lost && <p className="note bad">Stepwise has closed. Open it again.</p>}
+        {waiting && (
+          <div className="note" role="group" aria-label="A task is waiting">
+            A task is waiting from the command line: <b>{nameOf(waiting.path)}</b>
+            <div className="row">
+              <button className="go" disabled={opening.busy} onClick={() => void use(waiting)}>
+                Use it
+              </button>
+              <button
+                disabled={opening.busy}
+                onClick={() => {
+                  void finish(waiting.id);
+                  setWaiting(null);
+                }}
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
         {repo ? (
           <Begin
             repo={repo}
-            onBack={() => setRepo(null)}
+            prefill={prefill}
+            onTyped={(has) => (typed.current.message = has)}
+            onFinished={(id) => {
+              void finish(id);
+              setPrefill(null);
+            }}
+            onBack={() => {
+              if (prefill) void finish(prefill.id);
+              typed.current.message = false;
+              setPrefill(null);
+              setRepo(null);
+            }}
             onChange={setRepo}
             blocked={!agents || !!agents.problem}
           />
@@ -69,7 +153,10 @@ export function Home() {
                 aria-label="Repo folder"
                 placeholder="C:\code\my-project"
                 value={path}
-                onChange={(event) => setPath(event.target.value)}
+                onChange={(event) => {
+                  typed.current.path = event.target.value.trim() !== "";
+                  setPath(event.target.value);
+                }}
                 spellCheck={false}
                 autoFocus
               />
@@ -253,6 +340,9 @@ function AgentCard(props: { agents: Agents | null; onFound: (agents: Agents) => 
 function Begin(props: {
   repo: Opened;
   blocked: boolean;
+  prefill: Prefill | null;
+  onTyped: (typed: boolean) => void;
+  onFinished: (id: string) => void;
   onBack: () => void;
   onChange: (repo: Opened) => void;
 }) {
@@ -264,7 +354,20 @@ function Begin(props: {
   const [asPlan, setAsPlan] = useState(true);
   const plan = usePasted(message);
   const { busy, error, run } = useAction();
+  const { prefill } = props;
 
+  // A task from the command line fills in the form, also when this repo was open already.
+  useEffect(() => {
+    if (!prefill) return;
+    setMessage(prefill.message);
+    setAsPlan(prefill.plan);
+  }, [prefill?.id]);
+  useEffect(() => {
+    props.onTyped(message.trim() !== "" || setup !== repo.setup || check !== repo.check);
+  }, [message, setup, check, repo.setup, repo.check]);
+  useEffect(() => () => props.onTyped(false), []);
+
+  const label = plan && asPlan ? "Use this plan" : "Plan it";
   const confirm = () =>
     run(async () => {
       await post("repo/confirm", { path: repo.path, setup, check });
@@ -278,6 +381,7 @@ function Begin(props: {
         message,
         plan: plan !== null && asPlan,
       });
+      if (prefill) props.onFinished(prefill.id);
       location.hash = `/task/${id}`;
     });
 
@@ -288,6 +392,13 @@ function Begin(props: {
       </button>
       <h1>{nameOf(repo.path)}</h1>
       <p className="dim">{repo.path}</p>
+      {prefill && (
+        <p className="note" role="status">
+          {editing
+            ? "From the command line. Confirm these commands, then check the task."
+            : `From the command line. Check it and press ${label}.`}
+        </p>
+      )}
       {editing ? (
         <form
           onSubmit={(event) => {
@@ -343,7 +454,7 @@ function Begin(props: {
             </label>
             {plan && <PlanOffer plan={plan} use={asPlan} onUse={setAsPlan} />}
             <button className="go" disabled={busy || props.blocked || !message.trim()}>
-              {busy ? "Starting…" : plan && asPlan ? "Use this plan" : "Plan it"}
+              {busy ? "Starting…" : label}
             </button>
           </form>
         </>
