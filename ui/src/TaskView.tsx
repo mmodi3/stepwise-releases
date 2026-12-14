@@ -342,7 +342,7 @@ function Top({ task, onOpen }: { task: Task; onOpen: (open: Open) => void }) {
       <button className="quiet" title="Commands" aria-label="Commands" onClick={() => onOpen("commands")}>
         <Icon name="gear" />
       </button>
-      <span className="switch" role="group" aria-label="How code is accepted">
+      <span className="seg" role="group" aria-label="How code is accepted">
         <button aria-pressed={!task.auto} disabled={busy} onClick={() => void auto(false)}>
           Approve each step
         </button>

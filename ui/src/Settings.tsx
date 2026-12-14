@@ -172,7 +172,7 @@ function Choice(props: { s: Saver; name: "theme" | "log_level"; label: string; o
           <span className="lab" id={id}>
             {props.label}
           </span>
-          <span className="switch" role="group" aria-labelledby={id}>
+          <span className="seg" role="group" aria-labelledby={id}>
             {props.options.map(([key, words]) => (
               <button key={key} aria-pressed={value === key} onClick={() => void set(key)}>
                 {words}

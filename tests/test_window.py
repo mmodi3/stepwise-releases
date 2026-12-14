@@ -140,7 +140,7 @@ def test_the_whole_flow(page: Page, repo: Path) -> None:
     expect(side.locator(".cm-deletedChunk").first).to_contain_text("return 'hi'")
     expect(side).to_contain_text("return 'hello'")
     expect(side.locator(".cm-deletedChunk").first).to_have_css(
-        "background-color", "rgb(63, 34, 38)"
+        "background-color", "rgb(49, 26, 27)"
     )
     shot(page, "step-review")
     side.get_by_role("button", name="Accept").click()
@@ -589,7 +589,7 @@ def test_the_review_command_is_set_in_settings_and_run_only_when_pressed(
     expect(page.get_by_role("alert")).to_contain_text("{nope}")  # a refusal is shown, per field
     command.fill(f"{sys.executable}\n{tool}\n{{branch}}")
     command.blur()
-    expect(page.get_by_text("Saved.")).to_be_visible()
+    expect(page.get_by_text("Saved.", exact=True)).to_be_visible()
     page.get_by_label("Review button label", exact=True).fill("Send for review")
     page.get_by_label("Review button label", exact=True).blur()
     page.get_by_label("Review command timeout, in seconds", exact=True).fill("60")
@@ -667,7 +667,7 @@ def test_the_theme_is_changed_at_once_and_kept(page: Page) -> None:
     theme = page.get_by_role("group", name="Theme", exact=True)
     theme.get_by_role("button", name="Light").click()
     expect(page.locator("html")).to_have_attribute("data-theme", "light")
-    expect(page.get_by_text("Saved.")).to_be_visible()
+    expect(page.get_by_text("Saved.", exact=True)).to_be_visible()
     page.reload()
     expect(page.locator("html")).to_have_attribute("data-theme", "light")
     expect(page.get_by_role("heading", name="Settings", level=1)).to_be_visible()  # stays here
@@ -680,7 +680,7 @@ def test_a_field_is_saved_and_a_refusal_is_shown(page: Page) -> None:
     model = page.get_by_label("Model", exact=True)
     model.fill("some-model")
     model.blur()
-    expect(page.get_by_text("Saved.")).to_be_visible()
+    expect(page.get_by_text("Saved.", exact=True)).to_be_visible()
     page.reload()
     expect(page.get_by_role("heading", name="Settings", level=1)).to_be_visible()  # stays here
     expect(page.get_by_label("Model", exact=True)).to_have_value("some-model")
@@ -697,7 +697,7 @@ def test_a_field_is_saved_and_a_refusal_is_shown(page: Page) -> None:
 def test_the_log_is_shown(page: Page) -> None:
     page.get_by_role("button", name="Settings").click()
     page.get_by_label("How much to log", exact=True).select_option("DEBUG")
-    expect(page.get_by_text("Saved.")).to_be_visible()
+    expect(page.get_by_text("Saved.", exact=True)).to_be_visible()
     log = page.get_by_role("log", name="Log")
     page.get_by_label("Show only this level and up", exact=True).select_option("DEBUG")
     expect(log.locator(".entry").first).to_be_visible()
