@@ -161,7 +161,7 @@ def test_the_whole_flow(page: Page, repo: Path) -> None:
 
     page.get_by_role("button", name="Apply to my folder").click()
     dialog = page.get_by_role("dialog")
-    dialog.get_by_role("button", name="Apply the last good version").click()
+    dialog.get_by_role("button", name="Apply to my folder").click()
     expect(dialog).to_contain_text("shout.py")
     dialog.get_by_role("button", name="Close").click()
     expect(page.get_by_role("button", name="Apply to my folder")).to_be_disabled()
@@ -175,8 +175,8 @@ def test_the_whole_flow(page: Page, repo: Path) -> None:
     page.reload()
     says(page, "shout", "Done with your edit")
     page.get_by_role("link", name="Stepwise").click()
-    expect(page.get_by_text("2 of 2 steps done")).to_be_visible()
-    page.get_by_text("2 of 2 steps done").click()
+    expect(page.get_by_text("All 2 steps done")).to_be_visible()
+    page.get_by_text("All 2 steps done").click()
     expect(box(page, "shout")).to_be_visible()
 
 
@@ -218,7 +218,7 @@ def test_reject_and_local_changes(page: Page, repo: Path) -> None:
     (repo / "app.py").write_text("def greet():\n    return 'mine'\n")
     page.get_by_role("button", name="Apply to my folder").click()
     dialog = page.get_by_role("dialog")
-    dialog.get_by_role("button", name="Apply", exact=True).click()
+    dialog.get_by_role("button", name="Apply to my folder").click()
     expect(dialog).to_contain_text("nothing was changed")
     assert "mine" in (repo / "app.py").read_text()
     assert "'hi'" in (repo / "test_app.py").read_text()
@@ -664,13 +664,14 @@ def test_settings_open_from_home_and_by_shortcut(page: Page) -> None:
 
 def test_the_theme_is_changed_at_once_and_kept(page: Page) -> None:
     page.get_by_role("button", name="Settings").click()
-    page.get_by_label("Theme", exact=True).select_option("light")
+    theme = page.get_by_role("group", name="Theme", exact=True)
+    theme.get_by_role("button", name="Light").click()
     expect(page.locator("html")).to_have_attribute("data-theme", "light")
     expect(page.get_by_text("Saved.")).to_be_visible()
     page.reload()
     expect(page.locator("html")).to_have_attribute("data-theme", "light")
     expect(page.get_by_role("heading", name="Settings", level=1)).to_be_visible()  # stays here
-    page.get_by_label("Theme", exact=True).select_option("dark")
+    theme.get_by_role("button", name="Dark").click()
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
 
 
@@ -698,9 +699,9 @@ def test_the_log_is_shown(page: Page) -> None:
     page.get_by_label("How much to log", exact=True).select_option("DEBUG")
     expect(page.get_by_text("Saved.")).to_be_visible()
     log = page.get_by_role("log", name="Log")
-    page.get_by_label("Show", exact=True).select_option("DEBUG")
+    page.get_by_label("Show only this level and up", exact=True).select_option("DEBUG")
     expect(log.locator(".entry").first).to_be_visible()
-    page.get_by_label("Show", exact=True).select_option("ERROR")
+    page.get_by_label("Show only this level and up", exact=True).select_option("ERROR")
     expect(page.get_by_role("button", name="Copy all")).to_be_visible()
 
 
@@ -724,13 +725,13 @@ def test_a_task_from_the_command_line_fills_the_form(
     inbox.write(tmp_path / "home", repo, "Change the greeting to hello", False)
     # The repo's commands have not been confirmed yet, and that step stays.
     note = page.get_by_role("status")
-    expect(note).to_contain_text("From the command line. Confirm these commands")
+    expect(note).to_contain_text("Filled in from the command line. Confirm these commands")
     page.get_by_label("Build and test").fill(CHECK)
     page.get_by_role("button", name="Use these").click()
     expect(page.get_by_label("What do you want to change?")).to_have_value(
         "Change the greeting to hello"
     )
-    expect(note).to_have_text("From the command line. Check it and press Plan it.")
+    expect(note).to_have_text("Filled in from the command line. Review it, then press Plan it.")
     shot(page, "from-the-command-line")
     assert len(waiting(tmp_path)) == 1  # nothing started, and it is still there
     page.get_by_role("button", name="Plan it").click()
@@ -749,7 +750,7 @@ def test_a_plan_from_the_command_line(page: Page, repo: Path, tmp_path: Path) ->
     page.get_by_role("button", name="Use these").click()
     expect(page.get_by_role("group", name="Your plan")).to_contain_text("2 steps")
     expect(page.get_by_role("status")).to_have_text(
-        "From the command line. Check it and press Use this plan."
+        "Filled in from the command line. Review it, then press Use this plan."
     )
 
 
@@ -766,15 +767,15 @@ def test_a_task_does_not_replace_what_is_being_typed(
     expect(banner).to_contain_text("A task is waiting from the command line")
     expect(words).to_have_value("My own half-written task")
     assert len(waiting(tmp_path)) == 1
-    banner.get_by_role("button", name="Dismiss").click()
+    banner.get_by_role("button", name="Discard").click()
     expect(banner).to_have_count(0)
     page.wait_for_timeout(2_500)  # a look or two later, it does not come back
     assert waiting(tmp_path) == []
     expect(banner).to_have_count(0)
     expect(words).to_have_value("My own half-written task")
 
-    # Use it does replace, when the person says so.
+    # Load it does replace, when the person says so.
     inbox.write(tmp_path / "home", repo, "From the agent again", False)
-    banner.get_by_role("button", name="Use it").click()
+    banner.get_by_role("button", name="Load it").click()
     expect(page.get_by_label("What do you want to change?")).to_have_value("From the agent again")
-    expect(page.get_by_role("status")).to_contain_text("From the command line")
+    expect(page.get_by_role("status")).to_contain_text("from the command line")

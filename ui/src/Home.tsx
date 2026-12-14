@@ -106,10 +106,15 @@ export function Home() {
         {lost && <p className="note bad">Stepwise has closed. Open it again.</p>}
         {waiting && (
           <div className="note" role="group" aria-label="A task is waiting">
-            A task is waiting from the command line: <b>{nameOf(waiting.path)}</b>
+            <div>
+              A task is waiting from the command line: <b>{nameOf(waiting.path)}</b>
+            </div>
+            <div className="said dim" title={waiting.message}>
+              {waiting.message.trim().split("\n")[0]}
+            </div>
             <div className="row">
               <button className="go" disabled={opening.busy} onClick={() => void use(waiting)}>
-                Use it
+                Load it
               </button>
               <button
                 disabled={opening.busy}
@@ -118,7 +123,7 @@ export function Home() {
                   setWaiting(null);
                 }}
               >
-                Dismiss
+                Discard
               </button>
             </div>
           </div>
@@ -143,6 +148,7 @@ export function Home() {
           />
         ) : (
           <>
+          {!home?.tasks.length && (
           <div className="welcome">
             <h1>Change code one reviewed step at a time</h1>
             <p>
@@ -150,6 +156,7 @@ export function Home() {
               accept each one.
             </p>
           </div>
+          )}
           <section className="card">
             <h2>Choose a repo</h2>
             <form
@@ -182,7 +189,7 @@ export function Home() {
             <Problem text={opening.error || loading.error} />
             {!!home?.repos.length && (
               <>
-                <h2>Recent repos</h2>
+                <h3>Recent repos</h3>
                 <ul className="list">
                   {home.repos.slice(0, 8).map((known) => (
                     <li key={known.path}>
@@ -198,17 +205,19 @@ export function Home() {
           </section>
           </>
         )}
-        <AgentCard agents={agents} onFound={setAgents} />
         {!repo && !!home?.tasks.length && (
           <section className="card">
-            <h2>Your tasks</h2>
+            <h3>Your tasks</h3>
             <ul className="list">
               {home.tasks.map((task) => (
                 <li key={task.id} className="with">
                   <a href={`#/task/${task.id}`}>
                     <b>{task.title}</b>
                     <span className="dim">
-                      {nameOf(task.repo)} · {task.done} of {task.steps} steps done
+                      {nameOf(task.repo)} ·{" "}
+                      {task.steps > 0 && task.done === task.steps
+                        ? `All ${task.steps} steps done`
+                        : `${task.done} of ${task.steps} steps done`}
                     </span>
                   </a>
                   <button
@@ -224,6 +233,7 @@ export function Home() {
             </ul>
           </section>
         )}
+        <AgentCard agents={agents} onFound={setAgents} />
       </main>
       {removing && (
         <Remove
@@ -291,6 +301,20 @@ function AgentCard(props: { agents: Agents | null; onFound: (agents: Agents) => 
 
   if (!agents) return <p className="dim">{error || "Looking for agents…"}</p>;
   const choose = agents.agents.length > 1;
+  const only = agents.agents[0];
+  if (!agents.problem && !choose && only)
+    return (
+      <div className="agent-line dim" role="group" aria-label="Agent">
+        <span>
+          Using <b>{only.name}</b> {only.version}
+        </span>
+        <span aria-hidden="true">·</span>
+        <button className="link" disabled={busy} onClick={() => void look()}>
+          {busy ? "Looking…" : "Check again"}
+        </button>
+        <Problem text={error} />
+      </div>
+    );
   return (
     <section className={`card agents ${agents.problem ? "bad" : ""}`} aria-label="Agent">
       {agents.problem && (
@@ -403,12 +427,12 @@ function Begin(props: {
         Other repo
       </button>
       <h1>{nameOf(repo.path)}</h1>
-      <p className="dim">{repo.path}</p>
+      <p className="dim path-line">{repo.path}</p>
       {prefill && (
         <p className="note" role="status">
           {editing
-            ? "From the command line. Confirm these commands, then check the task."
-            : `From the command line. Check it and press ${label}.`}
+            ? "Filled in from the command line. Confirm these commands first, then plan the change."
+            : `Filled in from the command line. Review it, then press ${label}.`}
         </p>
       )}
       {editing ? (
@@ -433,7 +457,7 @@ function Begin(props: {
       ) : (
         <>
           <p className="dim">
-            Check: <code>{repo.check || "none"}</code>{" "}
+            Build and test: <code>{repo.check || "none"}</code>{" "}
             <button className="link" onClick={() => setEditing(true)}>
               Change
             </button>
