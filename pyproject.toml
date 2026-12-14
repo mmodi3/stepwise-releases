@@ -34,7 +34,13 @@ testpaths = ["tests"]
 [tool.pyright]
 include = ["src", "tests", "scripts"]
 # Windows-only files: checked as Windows code by pyright-windows.json (uv run pyright -p pyright-windows.json).
-exclude = ["src/stepwise_app/windows_job.py", "scripts/installer.py", "scripts/try_installer.py"]
+# scripts/icon.py brings its own drawing packages (uv run scripts/icon.py).
+exclude = [
+    "src/stepwise_app/windows_job.py",
+    "scripts/installer.py",
+    "scripts/try_installer.py",
+    "scripts/icon.py",
+]
 typeCheckingMode = "strict"
 pythonVersion = "3.12"
 
