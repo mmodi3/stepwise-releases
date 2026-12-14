@@ -47,7 +47,7 @@ def test_home_and_hand_over(page: Page, repo: Path, tmp_path: Path) -> None:
     inbox.write(tmp_path / "home", repo, "Add a shout", plan=False)
     expect(page.get_by_role("group", name="A task is waiting")).to_be_visible(timeout=10_000)
     both(page, "13-home-task-waiting-banner")
-    page.get_by_role("button", name="Load it").click()
+    page.get_by_role("button", name="Use it").click()
     page.wait_for_timeout(800)
     both(page, "14-home-filled-from-command-line")
 

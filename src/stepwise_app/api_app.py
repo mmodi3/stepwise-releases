@@ -43,6 +43,9 @@ async def home(it: It) -> dict[str, Any]:
             "created": task.created,
             "steps": len(task.code()),
             "done": sum(step.status == "done" for step in task.code()),
+            "waiting": len(task.waiting()),
+            "line": [step.status for step in task.code()],
+            "applied": bool(task.applied) and task.applied == task.head,
         }
         for task in it.store.tasks()
     ]

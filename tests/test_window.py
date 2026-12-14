@@ -175,8 +175,8 @@ def test_the_whole_flow(page: Page, repo: Path) -> None:
     page.reload()
     says(page, "shout", "Done with your edit")
     page.get_by_role("link", name="Stepwise").click()
-    expect(page.get_by_text("All 2 steps done")).to_be_visible()
-    page.get_by_text("All 2 steps done").click()
+    expect(page.get_by_text("Applied", exact=True)).to_be_visible()
+    page.get_by_text("Applied", exact=True).click()
     expect(box(page, "shout")).to_be_visible()
 
 
@@ -725,13 +725,16 @@ def test_a_task_from_the_command_line_fills_the_form(
     inbox.write(tmp_path / "home", repo, "Change the greeting to hello", False)
     # The repo's commands have not been confirmed yet, and that step stays.
     note = page.get_by_role("status")
-    expect(note).to_contain_text("Filled in from the command line. Confirm these commands")
+    expect(note).to_contain_text("A task arrived from the command line. Confirm these commands")
     page.get_by_label("Build and test").fill(CHECK)
     page.get_by_role("button", name="Use these").click()
     expect(page.get_by_label("What do you want to change?")).to_have_value(
         "Change the greeting to hello"
     )
-    expect(note).to_have_text("Filled in from the command line. Review it, then press Plan it.")
+    expect(note).to_have_text(
+        "Nothing has run. stepwise new only filled this in. Read it, change it if you like, then"
+        " press Plan it."
+    )
     shot(page, "from-the-command-line")
     assert len(waiting(tmp_path)) == 1  # nothing started, and it is still there
     page.get_by_role("button", name="Plan it").click()
@@ -750,8 +753,15 @@ def test_a_plan_from_the_command_line(page: Page, repo: Path, tmp_path: Path) ->
     page.get_by_role("button", name="Use these").click()
     expect(page.get_by_role("group", name="Your plan")).to_contain_text("2 steps")
     expect(page.get_by_role("status")).to_have_text(
-        "Filled in from the command line. Review it, then press Use this plan."
+        "Nothing has run. stepwise new only filled this in. Read the plan, change it if you like,"
+        " then press Use this plan."
     )
+
+    # Choosing another repo does not throw the request away: it waits as the banner.
+    page.get_by_role("button", name="Other repo").click()
+    banner = page.get_by_role("group", name="A task is waiting")
+    expect(banner).to_contain_text(repo.name)
+    assert len(waiting(tmp_path)) == 1
 
 
 def test_a_task_does_not_replace_what_is_being_typed(
@@ -767,15 +777,16 @@ def test_a_task_does_not_replace_what_is_being_typed(
     expect(banner).to_contain_text("A task is waiting from the command line")
     expect(words).to_have_value("My own half-written task")
     assert len(waiting(tmp_path)) == 1
-    banner.get_by_role("button", name="Discard").click()
+    banner.get_by_role("button", name="Dismiss").click()
     expect(banner).to_have_count(0)
     page.wait_for_timeout(2_500)  # a look or two later, it does not come back
     assert waiting(tmp_path) == []
     expect(banner).to_have_count(0)
     expect(words).to_have_value("My own half-written task")
 
-    # Load it does replace, when the person says so.
+    # Use it does replace, when the person says so.
     inbox.write(tmp_path / "home", repo, "From the agent again", False)
-    banner.get_by_role("button", name="Load it").click()
+    banner.get_by_role("button", name="Use it").click()
     expect(page.get_by_label("What do you want to change?")).to_have_value("From the agent again")
-    expect(page.get_by_role("status")).to_contain_text("from the command line")
+    expect(page.get_by_role("heading", name="A task arrived from the command line")).to_be_visible()
+    expect(page.get_by_role("status")).to_contain_text("Nothing has run.")

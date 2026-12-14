@@ -175,6 +175,12 @@ export type Home = {
     created: number;
     steps: number;
     done: number;
+    /** Steps only the person can move on. */
+    waiting: number;
+    /** The status of each code step, in plan order. */
+    line: Status[];
+    /** Everything kept is in the person's folder. */
+    applied: boolean;
   }[];
   repos: Repo[];
   can_pick: boolean;

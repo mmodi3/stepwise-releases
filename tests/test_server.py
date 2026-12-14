@@ -146,6 +146,8 @@ def test_a_task_through_the_window(tmp_path: Path, repo: Path) -> None:
         id = (await post("tasks", path=str(repo), message="ask me")).json()["id"]
         work = it.work(id)
         await until(lambda: work.task.waiting() and quiet(work))
+        row = (await web.get("/api/home")).json()["tasks"][0]
+        assert (row["waiting"], row["line"], row["applied"]) == (1, [], False)
         assert (await post(f"tasks/{id}/steps/tone/accept", revision=0)).status_code == 409
         assert (await post(f"tasks/{id}/steps/tone/answer", text="  ")).status_code == 422
         assert (await post(f"tasks/{id}/steps/tone/answer", text="Hey")).status_code == 200
