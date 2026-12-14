@@ -33,7 +33,6 @@ jobs:
       STEPWISE_BUILD_FAST: "1"
       UV_PYTHON_PREFERENCE: only-system  # Nuitka wants a normal Python, not uv's own builds
       UV_PYTHON: "3.12"
-      LOGS: ${{ runner.temp }}/logs
     steps:
       - name: Get the source (kept on this runner only)
         uses: actions/checkout@v4
@@ -74,6 +73,8 @@ jobs:
       - name: Install
         working-directory: source
         run: |
+          LOGS="$RUNNER_TEMP/logs"
+          echo "LOGS=$LOGS" >> "$GITHUB_ENV"
           mkdir -p "$LOGS"
           {
             uv sync --locked
