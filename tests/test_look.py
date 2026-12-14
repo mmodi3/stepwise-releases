@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import Page, expect
 
-from stepwise_app import inbox
 import test_window
+from stepwise_app import inbox
 from test_window import begin, box, open_repo
 
 # The window tests' fixtures, used here too.
