@@ -135,6 +135,9 @@ export function TaskView({ id }: { id: string }) {
                 Propose a change
               </button>
             )}
+            <button className="quiet" onClick={() => setOpen("whole")}>
+              Whole change
+            </button>
           </div>
           <Graph task={task} selected={selected} onSelect={select} onMenu={setMenu} go={go} />
           {task.steps.length === 1 && (
@@ -265,11 +268,24 @@ function UndoBar({ task }: { task: Task }) {
   );
 }
 
+/** The last two parts of a path; the whole of it stays in the title. */
+const tail = (path: string) => {
+  const parts = path.split(/[\\/]/).filter(Boolean);
+  return parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : path;
+};
+
 function Summary(props: { task: Task; onSelect: (id: string) => void; onOpen: (open: Open) => void }) {
   const { task } = props;
   const turn = yourTurn(task);
   const code = task.steps.filter((step) => step.type === "code" && step.status !== "later");
   const over = code.length > 0 && code.every((step) => step.status === "done");
+  const decisions = task.steps.filter((step) => step.type === "decision").length;
+  const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const plan = code.length
+    ? [count(code.length, "code step"), decisions ? count(decisions, "decision") : ""]
+        .filter(Boolean)
+        .join(", ")
+    : "";
   return (
     <>
       <h2>
@@ -278,7 +294,7 @@ function Summary(props: { task: Task; onSelect: (id: string) => void; onOpen: (o
           : over
             ? "All steps are done"
             : code.length && !task.started
-              ? "Read the plan, then press Start"
+              ? "Plan ready"
               : "Nothing needs you"}
       </h2>
       {turn.map((step) => (
@@ -293,9 +309,10 @@ function Summary(props: { task: Task; onSelect: (id: string) => void; onOpen: (o
           <button onClick={() => props.onSelect("pr")}>Pull request</button>
         </>
       )}
+      {!turn.length && !over && plan && <p className="dim">{plan}.</p>}
       {!turn.length && !over && <p className="dim">Choose a box to see what is in it.</p>}
-      <p className="dim">
-        Safe copy: <code>{task.copy_path}</code>
+      <p className="dim" title={task.copy_path}>
+        Safe copy: <code>{tail(task.copy_path)}</code>
       </p>
     </>
   );
@@ -338,9 +355,6 @@ function Top({ task, onOpen }: { task: Task; onOpen: (open: Open) => void }) {
           Automatic
         </button>
       </span>
-      <button className="quiet" onClick={() => onOpen("whole")}>
-        Whole change
-      </button>
       <button
         className="go"
         disabled={!task.can_apply && !task.can_apply_anyway}
@@ -402,9 +416,9 @@ function Apply({ task, onClose }: { task: Task; onClose: () => void }) {
           </ul>
         </>
       ) : (
-        <p>
-          This changes files in <code>{task.repo}</code>. Your own changes are never overwritten:
-          if they are in the way, nothing is applied.
+        <p title={task.repo}>
+          Writes the finished change into <code>{nameOf(task.repo)}</code>. Your own edits are never
+          overwritten. If one is in the way, nothing is applied.
         </p>
       )}
       {!paths && task.check && task.can_apply_anyway && (
@@ -414,7 +428,7 @@ function Apply({ task, onClose }: { task: Task; onClose: () => void }) {
       <div className="row">
         {!paths && task.can_apply && (
           <button className="go" disabled={busy} onClick={() => void apply(false)}>
-            {task.check ? "Apply the last good version" : "Apply"}
+            {task.can_apply_anyway ? "Apply the last good version" : "Apply to my folder"}
           </button>
         )}
         {!paths && task.can_apply_anyway && (

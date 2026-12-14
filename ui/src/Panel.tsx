@@ -35,7 +35,9 @@ export function Panel(props: PanelProps) {
         {numberOf(step, task)}
         {step.title}
       </h2>
-      {words && step.type !== "decision" && <div className={tone}>{words}</div>}
+      {words && step.type !== "decision" && (
+        <div className={words === "Your turn" ? "dim" : tone}>{words}</div>
+      )}
       {step.why && <p className="dim">{step.why}</p>}
       <Body {...props} />
     </>
@@ -404,7 +406,7 @@ function CodeBody(props: PanelProps) {
       )}
       {(editing || !redoing || !details?.redo_files.length) && (
         <>
-          {editing && <h3>Edit the green and plain lines</h3>}
+          {editing && <h3>Change the new code. Removed lines stay as they are.</h3>}
           <Editors
             key={editing ? start.version : version}
             task={task.id}
@@ -509,7 +511,7 @@ function FoundList({ step }: { step: Step }) {
       {step.found.map((found) => (
         <div key={found.id} className="place">
           <span className="label">{found.label}</span> <code>{found.path}</code>{" "}
-          <span className={found.fix ? "busy" : "dim"}>
+          <span className="dim">
             {found.fix === null
               ? "Not looked at yet"
               : found.fix
@@ -553,7 +555,7 @@ function RedoSummary(props: PanelProps & { details: Details | null }) {
           <button className="link" onClick={() => props.onSelect(other.id)}>
             <b>{other.title}</b>
           </button>{" "}
-          <span className="busy">
+          <span className="dim">
             {other.cause === "added" ? "added" : other.was_accepted ? "was accepted" : "changed"}
           </span>
           {other.label && <span className="label">{other.label}</span>}

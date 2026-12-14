@@ -271,7 +271,34 @@ function Canvas(props: GraphProps) {
     return () => cancelAnimationFrame(frame);
   }, [shape, first, props.go, flow, count]);
 
+  // When the window or its panes change size, a small graph is fitted again.
+  const wrap = useRef<HTMLDivElement>(null);
+  const counted = useRef(count);
+  counted.current = count;
+  useEffect(() => {
+    const at = wrap.current;
+    if (!at) return;
+    let first = true;
+    let frame = 0;
+    const watcher = new ResizeObserver(() => {
+      if (first) {
+        first = false;
+        return;
+      }
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        if (counted.current <= 12) void flow.fitView({ padding: 0.08, minZoom: 0.45, maxZoom: 1, duration: 0 });
+      });
+    });
+    watcher.observe(at);
+    return () => {
+      watcher.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, [flow]);
+
   return (
+    <div className="flow" ref={wrap}>
     <ReactFlow
       nodes={nodes}
       edges={edges}
@@ -285,6 +312,7 @@ function Canvas(props: GraphProps) {
       maxZoom={1.5}
       proOptions={{ hideAttribution: true }}
     />
+    </div>
   );
 }
 

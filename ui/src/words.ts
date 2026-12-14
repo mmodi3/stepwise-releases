@@ -49,7 +49,7 @@ export function statusOf(step: Step, task: Task): { words: string; tone: string 
             : "Changed by your edit";
       if (redo?.state === "checking") return { words: `${what}, checking`, tone: "busy" };
       if (redo?.state === "failed") return { words: `${what}, check failed`, tone: "bad" };
-      return { words: what, tone: "busy" };
+      return { words: what, tone: "dim" };
     }
     case "done":
       if (step.type === "goal") return { words: "", tone: "dim" };
@@ -62,7 +62,7 @@ export function statusOf(step: Step, task: Task): { words: string; tone: string 
     case "planned":
       if (step.type === "pr") return { words: task.can_pull ? "When you want" : "", tone: "dim" };
       if (step.type === "check") return { words: "After the steps", tone: "dim" };
-      if (step.cause === "changed") return { words: "Back to the plan", tone: "busy" };
+      if (step.cause === "changed") return { words: "Back to the plan", tone: "dim" };
       if (!task.started) return { words: "Planned", tone: "dim" };
       if (!step.open) return { words: "Waits for another step", tone: "dim" };
       return task.agent
