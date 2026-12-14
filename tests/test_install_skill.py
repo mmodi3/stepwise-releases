@@ -1,0 +1,114 @@
+"""`stepwise-app install-skill`, and the skill text it writes."""
+
+import re
+from pathlib import Path
+
+import pytest
+
+from stepwise_app import cli, pasted, skills
+
+
+@pytest.fixture
+def fake_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    assert Path.home() == tmp_path
+    return tmp_path
+
+
+CLAUDE = Path(".claude", "skills", "stepwise", "SKILL.md")
+KIRO = Path(".kiro", "steering", "stepwise.md")
+
+
+def test_both_are_written_with_their_folders(fake_home: Path, capsys: pytest.CaptureFixture[str]):
+    assert cli.main(["install-skill", "--claude", "--kiro"]) == 0
+    assert (fake_home / CLAUDE).read_text("utf-8") == skills.text("claude")
+    assert (fake_home / KIRO).read_text("utf-8") == skills.text("kiro")
+    out = capsys.readouterr().out
+    assert f"Wrote {fake_home / CLAUDE}" in out and f"Wrote {fake_home / KIRO}" in out
+
+
+def test_no_flags_means_the_agents_that_are_there(fake_home: Path):
+    (fake_home / ".claude").mkdir()
+    assert cli.main(["install-skill"]) == 0
+    assert (fake_home / CLAUDE).is_file()
+    assert not (fake_home / ".kiro").exists()
+
+
+def test_no_flags_and_no_agent_writes_nothing(fake_home: Path, capsys: pytest.CaptureFixture[str]):
+    assert cli.main(["install-skill"]) == 1
+    assert not (fake_home / ".claude").exists() and "--claude" in capsys.readouterr().err
+
+
+def test_our_own_file_is_updated(fake_home: Path, capsys: pytest.CaptureFixture[str]):
+    path = fake_home / CLAUDE
+    path.parent.mkdir(parents=True)
+    path.write_text(f"old words\n{skills.MARKER}\n", "utf-8")
+    assert cli.main(["install-skill", "--claude"]) == 0
+    assert path.read_text("utf-8") == skills.text("claude")
+    assert cli.main(["install-skill", "--claude"]) == 0
+    assert "Up to date" in capsys.readouterr().out
+
+
+def test_a_file_that_is_not_ours_is_kept_unless_forced(
+    fake_home: Path, capsys: pytest.CaptureFixture[str]
+):
+    path = fake_home / KIRO
+    path.parent.mkdir(parents=True)
+    path.write_text("my own rules", "utf-8")
+    assert cli.main(["install-skill", "--kiro"]) == 1
+    assert path.read_text("utf-8") == "my own rules"
+    assert "Skipped" in capsys.readouterr().out
+    assert cli.main(["install-skill", "--kiro", "--force"]) == 0
+    assert path.read_text("utf-8") == skills.text("kiro")
+
+
+def test_print_shows_the_text_and_writes_nothing(
+    fake_home: Path, capsys: pytest.CaptureFixture[str]
+):
+    assert cli.main(["install-skill", "--print", "claude"]) == 0
+    assert capsys.readouterr().out == skills.text("claude")
+    assert cli.main(["install-skill", "--print", "kiro"]) == 0
+    assert capsys.readouterr().out == skills.text("kiro")
+    assert list(fake_home.iterdir()) == []
+
+
+def _front(text: str) -> dict[str, str]:
+    found = re.match(r"---\n(.*?)\n---\n", text, re.DOTALL)
+    assert found, "no front matter at the very top"
+    return dict(line.split(": ", 1) for line in found[1].splitlines())
+
+
+def test_the_skill_has_valid_front_matter():
+    front = _front(skills.text("claude"))
+    assert front["name"] == "stepwise"
+    for phrase in ("start a stepwise for this change", "hand this to stepwise", "/stepwise"):
+        assert phrase in front["description"]
+    assert skills.MARKER in skills.text("claude")
+
+
+def test_the_steering_file_has_valid_front_matter():
+    front = _front(skills.text("kiro"))
+    assert front["inclusion"] == "auto" and front["name"] == "stepwise"
+    assert "stepwise" in front["description"] and skills.MARKER in skills.text("kiro")
+
+
+def test_the_skill_never_downloads_or_starts_work():
+    for name in skills.TARGETS:
+        words = skills.text(name)
+        assert "curl" not in words.replace("Do not run the installer", "")
+        assert "Do not make the change yourself" in words
+
+
+@pytest.mark.parametrize("name", ["claude", "kiro"])
+def test_the_plan_template_is_a_plan(name: str):
+    block = re.search(r"```markdown\n(.*?)```", skills.text(name), re.DOTALL)
+    assert block
+    plan = pasted.read(block[1])
+    assert plan.is_plan
+    assert [step.number for step in plan.steps] == [1, 2, 3]
+    assert plan.steps[0].paths == ["src/example/thing.py"]
+    assert plan.steps[1].paths == ["src/example/other.py", "src/example/routes.py"]
+    assert plan.steps[2].paths == ["tests/test_thing.py"]
+    assert [step.needs for step in plan.steps] == [[], [0], [1]]
+    assert len(plan.decisions) == 1 and plan.questions == []

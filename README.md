@@ -65,8 +65,17 @@ flowchart LR
 
 ## Hand a task to Stepwise from your agent
 
-Tell Claude Code, Kiro or another coding agent to open Stepwise with a task, and Stepwise opens
-with the repo and the task already filled in:
+**In Claude Code: say "start a stepwise for this change" (or type `/stepwise`).** Claude Code writes
+a step-by-step plan from your conversation and sends it to Stepwise; you check it there and press
+**Use this plan**. Kiro works the same way. The Mac installer sets this up when it finds
+`~/.claude` or `~/.kiro`. If you installed another way, run `stepwise install-skill` (or
+`--claude` / `--kiro` for one of them; `--print claude` shows the text to copy by hand). It writes
+`~/.claude/skills/stepwise/SKILL.md` and `~/.kiro/steering/stepwise.md`, never replaces a file that
+is not Stepwise's unless you add `--force`, and is undone by deleting the file. Nothing here uses
+the network.
+
+To do the same by hand, or from another coding agent, tell it to open Stepwise with a task, and
+Stepwise opens with the repo and the task already filled in:
 
     stepwise new --repo "$PWD" --plan --file plan.md    # a plan, to be done step by step
     stepwise new --repo "$PWD" "Add a retry to the upload"
@@ -80,7 +89,7 @@ still asks you to confirm the repo's setup and check commands. If you are alread
 Stepwise offers the new one in a banner (**Use it** or **Dismiss**) instead of replacing yours.
 Requests wait in `inbox/` in the data folder for a day, at most 20 of them.
 
-To teach your agent, add this to `AGENTS.md`, `CLAUDE.md` or `.kiro/steering/stepwise.md` (also in
+To teach another agent, add this to `AGENTS.md`, `CLAUDE.md` or `.kiro/steering/stepwise.md` (also in
 [docs/agents.md](docs/agents.md)):
 
 ```markdown

@@ -14,7 +14,7 @@ from contextlib import aclosing
 from pathlib import Path
 from typing import Any
 
-from stepwise_app import __version__, inbox, logs
+from stepwise_app import __version__, inbox, logs, skills
 from stepwise_app.agent import AgentError, Run, Task
 from stepwise_app.claude import ClaudeCode, Tuning
 from stepwise_app.events import Ended, ErrorLine, Event, Message, Other, Result, Started
@@ -70,6 +70,13 @@ def _parse(argv: Sequence[str] | None) -> argparse.Namespace:
     new.add_argument("--plan", action="store_true", help="the task is a step-by-step plan")
     new.add_argument("--file", type=Path, metavar="PATH", help="read the task from a file")
     new.add_argument("task", nargs="?", metavar="TASK", help="the task, or - to read it from stdin")
+    skill = commands.add_parser(
+        "install-skill", help="teach Claude Code and Kiro to hand a plan to Stepwise"
+    )
+    skill.add_argument("--claude", action="store_true", help="write ~/.claude/skills/stepwise")
+    skill.add_argument("--kiro", action="store_true", help="write ~/.kiro/steering/stepwise.md")
+    skill.add_argument("--force", action="store_true", help="replace a file that is not ours")
+    skill.add_argument("--print", choices=["claude", "kiro"], help="print the text, write nothing")
     args = parser.parse_args(argv)
     if args.command == "new" and (args.task is None) == (args.file is None):
         parser.error("give the task, or --file, but not both")
@@ -87,6 +94,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return open_app(
             browser=getattr(args, "browser", False), serve=getattr(args, "serve", False)
         )
+    if args.command == "install-skill":
+        return _install_skill(args)
     if args.command == "new":
         return _new(args.repo, args.task, args.file, args.plan)
     task = Task(args.repo, args.task, args.time_limit)
@@ -101,6 +110,24 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     except KeyboardInterrupt:  # before the agent had started
         return 130
+
+
+def _install_skill(args: argparse.Namespace) -> int:
+    if args.print:
+        sys.stdout.write(skills.text(args.print))
+        return 0
+    names = [name for name in skills.TARGETS if getattr(args, name)] or skills.present()
+    if not names:
+        print(
+            "stepwise-app: no ~/.claude or ~/.kiro folder found. "
+            "Use --claude or --kiro to write the file anyway.",
+            file=sys.stderr,
+        )
+        return 1
+    out: list[str] = []
+    failed = skills.install(names, args.force, out)
+    print("\n".join(out))
+    return failed
 
 
 _BIGGEST = 400_000
