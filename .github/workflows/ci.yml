@@ -48,6 +48,9 @@ jobs:
           uv sync --locked
           uv run playwright install --with-deps ${{ matrix.browser }}
           (cd servers && npm ci --ignore-scripts --no-fund --no-audit)  # the language servers
+          # Some window tests look for a real Claude Code. It is only asked its version; the tests'
+          # own stand-in agent does the work.
+          npm install -g @anthropic-ai/claude-code --no-fund --no-audit
 
       - name: Build the window
         run: uv run scripts/build.py --ui
