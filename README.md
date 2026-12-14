@@ -3,24 +3,122 @@
 Point it at a git repo. Chat about a change, watch the plan grow as a graph, approve each step, and
 always keep a version that passes its checks. It runs the Claude Code you already have.
 
-This repository only holds the installers and release notes. **Download the latest from
-[Releases](../../releases/latest).**
+- The agent can only read. Its code arrives as a proposal, and Stepwise writes it once you accept.
+- Everything is written to a safe copy: a git worktree outside your folder, on its own branch
+  `stepwise/<id>`. Your folder changes only when you press **Apply to my folder**, and never over
+  your own changes.
+- A pasted plan becomes boxes at once, and the agent asks only about gaps.
+- One pull request per change: a branch in your repo, and a push only when you press it.
+- While it waits for you, no agent runs.
 
-## Install on a Mac
+## Run
 
-1. Download `Stepwise-<version>.dmg` from the latest release.
-2. Open it and drag **Stepwise** to Applications.
-3. The app is not notarized yet. The first time, right-click Stepwise and choose **Open**, or run:
+Needs Windows or a Mac, Git and Claude Code (signed in). To run from source, also uv and Node.js.
 
-       xattr -dr com.apple.quarantine /Applications/Stepwise.app
+On a Mac, download `Stepwise-<version>.dmg` from the [latest release](../../releases/latest), open it
+and drag Stepwise to Applications. It is not notarized, so the first time
+right-click it and choose Open (or run `xattr -dr com.apple.quarantine /Applications/Stepwise.app`).
+Data is kept in `~/Library/Application Support/Stepwise`.
 
-Needs Git and Claude Code (signed in).
+    uv run scripts/build.py --ui    # once, and after changes in ui/
+    uv run stepwise-app             # or: stepwise-app open --browser
 
-## Updates
+On Windows data is kept in `%LOCALAPPDATA%\Stepwise` (`STEPWISE_HOME` changes that).
 
-Stepwise never checks for updates by itself. Press **Check for updates** in Settings to look here.
+## Work on it
 
-## Problems
+    uv run pytest                   # the window tests use Edge, and no plan is ever used
+    uv run ruff check; uv run pyright
+    uv run scripts/build.py         # the compiled app, tested; needs the Microsoft C++ compiler
+    uv run scripts/installer.py     # the installer, from the compiled app
+    uv run scripts/try_installer.py # installs, updates and removes it for real
+    uv run scripts/third_party.py   # after changing packages
 
-Settings → Debugging → **Make a diagnostics file** writes a zip with the log, settings and
-versions (no code unless you tick "include the full task history").
+To release: raise the version in `pyproject.toml`, add `release-notes/<version>.md`, push to main,
+then run the Release workflow (Actions, Run workflow, or `gh workflow run release.yml`). It builds
+the Mac app, tests it and publishes the `.dmg` as a GitHub release. The Mac build workflow builds
+and tries the app without publishing it.
+
+| Part | Where in `src/stepwise_app` |
+|---|---|
+| Starting and ending Claude Code | `claude.py`, `run.py`, `process_tree.py` |
+| What the agent may send | `agent_tools.py`, `mcp.py` |
+| What happens next in a task | `engine.py`, `models.py`, `store.py` |
+| Pasted plans, and the pull request | `pasted.py`, `pull_request.py` |
+| The safe copy, and applying it | `safe_copy.py`, `git.py` |
+| Local server and window | `server.py`, `window.py`, and `ui/` |
+
+## Debugging
+
+Everything below works without a new build, also in the compiled app.
+
+**Settings** are in `settings.json` in the data folder (Windows `%LOCALAPPDATA%\Stepwise`, Mac
+`~/Library/Application Support/Stepwise`, or `STEPWISE_HOME`). The window's Settings page edits it,
+and so can you with a text editor while Stepwise runs: it reads the file again when it changes. A
+missing or broken file means the defaults, and a warning in the log. A value that is not allowed is
+ignored and logged; the rest of the file still counts.
+
+| Setting | Default | |
+|---|---|---|
+| `claude_path` | `""` | Claude Code to use; empty looks for it. Same as the choice in the window |
+| `model` | `""` | passed as `--model` to Claude Code; empty is its own default |
+| `extra_args` | `[]` | added to Claude Code's command line, only from a short list that cannot loosen the read-only limits: `--max-turns`, `--max-budget-usd`, `--fallback-model`, `--betas`, `--debug`, `--verbose` |
+| `theme` | `"system"` | `system`, `light` or `dark` |
+| `log_level` | `"INFO"` | `DEBUG`, `INFO`, `WARNING` or `ERROR`; applies at once |
+| `debug` | `false` | DEBUG log (every line the agent sends, every command line), tracebacks in API errors as `detail`, and the window's developer tools; the tools need a restart |
+| `pull_remote`, `pull_base` | `"origin"`, `""` | remote and base the pull request starts with; empty base is the repo's own |
+| `review_command` | `[]` | a command to run after the branch is made, instead of or as well as a push; see below. Empty: no button |
+| `review_label` | `"Publish review"` | the button's label (up to 40 letters) |
+| `review_timeout` | `300` | seconds before the command is stopped, with everything it started; 10 to 3600 |
+| `update_repo` | `"mmodi3/stepwise-releases"` | where **Check for updates** looks. Stepwise never looks by itself: GitHub is asked only when you press the button |
+
+**Your own review command.** Where code review is not a pull request on a git server (a command-line
+review tool of your own, say), `review_command` runs your tool once the branch is made. The window
+then shows a button with `review_label` beside Push; the command runs only when you press it, in
+your repo folder, with your own checkout left as it is (the branch is passed by name, and your tool
+decides what to do with it). It is a list of words, started as a program and never through a shell,
+so quotes and spaces in the title cannot change what runs. On Windows, write `["cmd", "/c", ...]`
+yourself if you need a `.cmd` or `.bat` file. The program is looked for the way Stepwise looks for
+git, with the PATH of a new terminal; a word with a slash or backslash is a path, from the repo if it
+is not whole. Each word may hold these placeholders, filled in per word (`{{` and `}}` give a brace):
+
+| | |
+|---|---|
+| `{repo}` | your repo folder |
+| `{branch}`, `{base}`, `{commit}`, `{remote}` | the branch made, what it merges into, its commit, and the remote (empty when there is none) |
+| `{title}` | the title, as one word |
+| `{body_file}` | a temporary UTF-8 file with the title, a blank line, then the text; deleted when the command ends |
+
+```json
+{
+  "review_command": ["my-review-tool", "submit", "--base", "{base}", "--description-file", "{body_file}"],
+  "review_label": "Send for review",
+  "review_timeout": 300
+}
+```
+
+or, for any other tool: `"review_command": ["my-review-tool", "publish", "--branch", "{branch}"]`.
+The exact flags depend on your tool; these are examples, not what any particular tool accepts. An
+unknown placeholder is refused when saved. The window shows the exit code, the time, what the
+command printed (the last 200 KB), and the first `https://` address in it as a link. A non-zero exit
+is shown, not hidden. The command is stopped, with everything it started, after `review_timeout`
+seconds. The log has the words as run (not the text of the change), the exit code and the time.
+Only you can set it: it lives in the settings file, which the agent cannot change.
+
+These environment variables win over the file: `STEPWISE_LOG_LEVEL`, `STEPWISE_DEBUG=1`,
+`STEPWISE_CLAUDE` (a program, and what it needs first, separated like PATH) and `STEPWISE_HOME`.
+
+**The log** is `logs/stepwise.log` in the data folder, 2 MB in each of 6 files, one record per line
+(`time | LEVEL | logger | message`); the lines of a traceback start with a tab. It holds starts and
+ends of the app and of every agent run (with exit code and time), refused requests, errors with
+their tracebacks, settings changes (names only) and update checks. Tokens are never written to it.
+
+**Diagnostics**: the window's Diagnostics button (or `POST /api/diagnostics`) writes
+`diagnostics/stepwise-diagnostics-<date>.zip` in the data folder with the logs, the settings (words
+that look like secrets hidden), `about.json` (versions, computer, programs found, which `STEPWISE_*`
+variables are set) and `tasks.json` (each task and the state of its steps; its whole event log only
+when you ask for it). Nothing is sent anywhere; look at the zip before you share it.
+
+## License
+
+MIT. See [LICENSE](LICENSE). Third-party notices are in [THIRD_PARTY.md](THIRD_PARTY.md).

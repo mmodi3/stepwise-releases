@@ -1,0 +1,101 @@
+name: Mac build
+
+# Builds Stepwise.app and Stepwise-<version>.dmg on Apple silicon, after the tests pass from
+# source. The disk image is the run's artifact (Stepwise-mac-<version>), and it is tried as a
+# person would: opened, dragged out, and started.
+
+# Started by hand, to see a build in full. Releases are built and published by the Release workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      STEPWISE_BUILD_FAST: "1"  # the runner has 16 GB: no need to spare memory
+      NUITKA_CACHE_DIR: ${{ github.workspace }}/.nuitka-cache
+      UV_PYTHON_PREFERENCE: only-system  # Nuitka wants a normal Python, not uv's own builds
+      UV_PYTHON: "3.12"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Cache Nuitka's compiled objects
+        uses: actions/cache@v4
+        with:
+          path: .nuitka-cache
+          key: nuitka-mac-${{ hashFiles('uv.lock', 'scripts/build.py') }}
+          restore-keys: nuitka-mac-
+
+      - name: Install
+        run: |
+          uv sync --locked
+          uv run playwright install webkit  # what the app's window uses on a Mac
+          (cd servers && npm ci --ignore-scripts --no-fund --no-audit)  # the language servers
+          # Some window tests look for a real Claude Code, as on a person's Mac. It is only asked
+          # its version; the tests' own stand-in agent does the work.
+          npm install -g @anthropic-ai/claude-code --no-fund --no-audit
+
+      - name: Build the window
+        run: uv run scripts/build.py --ui
+
+      - name: Lint and types
+        run: |
+          uv run ruff check
+          uv run pyright --pythonplatform Windows  # as on Windows; Mac-only lines are few
+
+      - name: Tests from source
+        id: tests
+        run: uv run pytest -q
+        continue-on-error: true  # the disk image is still made; the run is marked failed below
+
+      - name: Compile the app and make the disk image
+        run: uv run scripts/build.py --no-test
+
+      - name: Version
+        id: version
+        run: echo "number=$(uv run python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the disk image
+        uses: actions/upload-artifact@v4
+        with:
+          name: Stepwise-mac-${{ steps.version.outputs.number }}
+          path: build/Stepwise-*.dmg
+          if-no-files-found: error
+
+      - name: Smoke test of the disk image, as a person opens it
+        env:
+          SMOKE: ${{ hashFiles('src/stepwise_app/logs.py') != '' && '--full' || '' }}
+        run: |
+          mount="$(mktemp -d)"
+          drop="$(mktemp -d)"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" build/Stepwise-*.dmg
+          trap 'hdiutil detach "$mount" -force || true' EXIT
+          ditto "$mount/Stepwise.app" "$drop/Stepwise.app"  # what dragging to Applications does
+          hdiutil detach "$mount"
+          xattr -dr com.apple.quarantine "$drop/Stepwise.app"
+          uv run scripts/smoke.py "$drop/Stepwise.app/Contents/MacOS/stepwise-app" $SMOKE
+
+      - name: Tests of the compiled app
+        run: STEPWISE_APP="$PWD/build/Stepwise.app/Contents/MacOS/stepwise-app" uv run pytest -q tests/test_app.py tests/test_window.py
+
+      - name: Fail the run if the tests from source failed
+        if: steps.tests.outcome == 'failure'
+        run: exit 1

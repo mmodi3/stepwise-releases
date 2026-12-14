@@ -1,0 +1,103 @@
+name: Windows build
+
+# Builds the installer, Stepwise-<version>.msi, after the tests pass from source. The installer
+# is the run's artifact (Stepwise-windows-<version>). It is tried for real: installed, started,
+# updated and removed.
+
+on:
+  workflow_dispatch:  # Windows is built only when asked: Stepwise ships for the Mac
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 150
+    env:
+      STEPWISE_BUILD_FAST: "1"  # the runner has 16 GB: no need to spare memory
+      NUITKA_CACHE_DIR: ${{ github.workspace }}/.nuitka-cache
+      UV_PYTHON_PREFERENCE: only-system  # Nuitka wants a normal Python, not uv's own builds
+      UV_PYTHON: "3.12"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Cache Nuitka's compiled objects
+        uses: actions/cache@v4
+        with:
+          path: .nuitka-cache
+          key: nuitka-windows-${{ hashFiles('uv.lock', 'scripts/build.py') }}
+          restore-keys: nuitka-windows-
+
+      - name: Install
+        shell: bash
+        run: |
+          uv sync --locked
+          # The window tests use the Edge that Windows has; nothing to download for it.
+          (cd servers && npm ci --ignore-scripts --no-fund --no-audit)  # the language servers
+          # Some window tests look for a real Claude Code. It is only asked its version; the
+          # tests' own stand-in agent does the work.
+          npm install -g @anthropic-ai/claude-code --no-fund --no-audit
+
+      - name: Build the window
+        run: uv run scripts/build.py --ui
+
+      - name: Lint and types
+        run: |
+          uv run ruff check
+          uv run pyright
+
+      - name: Tests from source
+        id: tests
+        run: uv run pytest -q
+        continue-on-error: true  # the installer is still made; the run is marked failed below
+
+      - name: Compile the app
+        run: uv run scripts/build.py --no-test
+
+      - name: Make the installer
+        run: uv run scripts/installer.py
+
+      - name: Version
+        id: version
+        shell: bash
+        run: echo "number=$(uv run python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Stepwise-windows-${{ steps.version.outputs.number }}
+          path: build/Stepwise-*.msi
+          if-no-files-found: error
+
+      - name: Tests of the compiled app
+        run: |
+          $env:STEPWISE_APP = "$PWD\build\stepwise_app.dist\stepwise-app.exe"
+          uv run pytest -q tests/test_app.py tests/test_window.py
+
+      # Installs the installer for real into a new folder, runs the smoke test against the
+      # installed program, then updates and removes it.
+      - name: Try the installer, with a smoke test of the installed app
+        env:
+          SMOKE: ${{ hashFiles('src/stepwise_app/logs.py') != '' && '--full' || '' }}
+        shell: bash
+        run: |
+          uv run scripts/try_installer.py uv run scripts/smoke.py "{app}" $SMOKE
+
+      - name: Fail the run if the tests from source failed
+        if: steps.tests.outcome == 'failure'
+        run: exit 1

@@ -1,0 +1,9 @@
+{
+  "name": "stepwise-servers",
+  "private": true,
+  "description": "Language servers the app ships, pinned.",
+  "dependencies": {
+    "pyright": "1.1.414",
+    "typescript": "7.0.2"
+  }
+}

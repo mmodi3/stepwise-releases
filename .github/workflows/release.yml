@@ -1,20 +1,15 @@
 name: Release
 
-# Builds Stepwise for the Mac from its private source and publishes it here. This repository is
-# public, so its Mac runners are free. The source is only checked out on the runner: it is never
-# committed, cached or uploaded, and the build keeps its output to itself, so the public log holds
-# no code. Only the disk image and the release notes are published.
+# Builds Stepwise for the Mac from this repository and publishes it as a release. Mac runners are
+# free on a public repository.
 #
-# Start it from the Actions tab (Run workflow) or: gh workflow run release.yml -R mmodi3/stepwise-releases
-# SOURCE_TOKEN: a fine-grained token for mmodi3/Stepwise only, with Contents read-only.
-#
-# Keep it so: no pull_request trigger, no cache, no artifacts, and nothing that prints files.
+# Start it from the Actions tab (Run workflow) or: gh workflow run release.yml
 
 on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Branch, tag or commit of the source to release
+        description: Branch, tag or commit to release
         default: main
         required: true
 
@@ -34,12 +29,10 @@ jobs:
       UV_PYTHON_PREFERENCE: only-system  # Nuitka wants a normal Python, not uv's own builds
       UV_PYTHON: "3.12"
     steps:
-      - name: Get the source (kept on this runner only)
+      - name: Get the source
         uses: actions/checkout@v4
         with:
-          repository: mmodi3/Stepwise
           ref: ${{ inputs.ref }}
-          token: ${{ secrets.SOURCE_TOKEN }}
           persist-credentials: false
           path: source
 
@@ -69,7 +62,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
-      # Every step below writes its output to a file on the runner, never to the public log.
+      # Each step writes its full output to a file on the runner and prints only a summary.
       - name: Install
         working-directory: source
         run: |
@@ -102,7 +95,7 @@ jobs:
         working-directory: source
         run: |
           uv run scripts/build.py --no-test > "$LOGS/build.txt" 2>&1 || {
-            echo "::error::The build failed. Run the Mac build in the private repo to see why."
+            echo "::error::The build failed. Run the Mac build workflow to see why."
             exit 1
           }
           ls build/Stepwise-*.dmg

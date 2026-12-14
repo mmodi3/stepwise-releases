@@ -1,0 +1,9 @@
+/.venv/
+/build/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+/.claude/
+/src/stepwise_app/web/
+node_modules/
+*.tsbuildinfo

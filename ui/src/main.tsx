@@ -1,0 +1,46 @@
+import { StrictMode, useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { Home } from "./Home";
+import { SETTINGS, leaveSettings, openSettings } from "./nav";
+import { SettingsView } from "./Settings";
+import { TaskView } from "./TaskView";
+import "@xyflow/react/dist/base.css";
+import "./style.css";
+
+function taskInAddress(): string | null {
+  return /^#\/task\/([a-f0-9]+)$/.exec(location.hash)?.[1] ?? null;
+}
+
+function App() {
+  const [task, setTask] = useState(taskInAddress);
+  const [settings, setSettings] = useState(location.hash === SETTINGS);
+  useEffect(() => {
+    const follow = () => {
+      setTask(taskInAddress());
+      setSettings(location.hash === SETTINGS);
+    };
+    // Ctrl+, or Cmd+, opens Settings from anywhere, and again closes it.
+    const keys = (event: KeyboardEvent) => {
+      if (event.key !== "," || !(event.ctrlKey || event.metaKey) || event.altKey) return;
+      event.preventDefault();
+      if (location.hash === SETTINGS) leaveSettings();
+      else openSettings();
+    };
+    addEventListener("hashchange", follow);
+    addEventListener("keydown", keys);
+    return () => {
+      removeEventListener("hashchange", follow);
+      removeEventListener("keydown", keys);
+    };
+  }, []);
+  if (settings) return <SettingsView />;
+  return task ? <TaskView key={task} id={task} /> : <Home />;
+}
+
+const root = document.getElementById("root");
+if (root)
+  createRoot(root).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  );
