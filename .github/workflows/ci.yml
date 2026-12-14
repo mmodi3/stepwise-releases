@@ -1,0 +1,67 @@
+name: CI
+
+# Lint, type checks and every test, on each push to main and each pull request. Public
+# repositories get these runners free.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, os: ubuntu-latest, browser: chromium }
+          - { name: Mac, os: macos-15, browser: webkit }
+    env:
+      UV_PYTHON: "3.12"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install
+        run: |
+          uv sync --locked
+          uv run playwright install --with-deps ${{ matrix.browser }}
+          (cd servers && npm ci --ignore-scripts --no-fund --no-audit)  # the language servers
+
+      - name: Build the window
+        run: uv run scripts/build.py --ui
+
+      - name: Lint
+        run: |
+          uv run ruff check
+          uv run ruff format --check
+
+      - name: Types
+        run: |
+          uv run pyright
+          # The Windows-only files, checked as Windows code.
+          uv run pyright -p pyright-windows.json
+
+      - name: Tests
+        run: uv run pytest -q

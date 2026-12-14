@@ -1,0 +1,9 @@
+{
+  "//": "The Windows-only files, checked as Windows code on any machine: uv run pyright -p pyright-windows.json",
+  "include": ["src/stepwise_app/windows_job.py", "scripts/installer.py", "scripts/try_installer.py"],
+  "typeCheckingMode": "strict",
+  "pythonVersion": "3.12",
+  "pythonPlatform": "Windows",
+  "venvPath": ".",
+  "venv": ".venv"
+}

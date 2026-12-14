@@ -28,7 +28,7 @@ On Windows data is kept in `%LOCALAPPDATA%\Stepwise` (`STEPWISE_HOME` changes th
 ## Work on it
 
     uv run pytest                   # the window tests use Edge, and no plan is ever used
-    uv run ruff check; uv run pyright
+    uv run ruff check; uv run pyright; uv run pyright -p pyright-windows.json
     uv run scripts/build.py         # the compiled app, tested; needs the Microsoft C++ compiler
     uv run scripts/installer.py     # the installer, from the compiled app
     uv run scripts/try_installer.py # installs, updates and removes it for real

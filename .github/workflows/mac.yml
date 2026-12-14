@@ -59,7 +59,8 @@ jobs:
       - name: Lint and types
         run: |
           uv run ruff check
-          uv run pyright --pythonplatform Windows  # as on Windows; Mac-only lines are few
+          uv run pyright
+          uv run pyright -p pyright-windows.json
 
       - name: Tests from source
         id: tests
