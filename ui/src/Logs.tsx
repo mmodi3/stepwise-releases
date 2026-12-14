@@ -12,8 +12,8 @@ function Entry({ line }: { line: LogLine }) {
   const tone = line.level === "ERROR" || line.level === "CRITICAL" ? "bad" : line.level === "WARNING" ? "busy" : "";
   return (
     <div className={`entry ${tone}`}>
-      <span className="dim">{line.time}</span> <b>{line.level}</b>{" "}
-      <span className="dim">{line.logger}</span> <span>{first}</span>
+      <span className="dim">{line.time.slice(11, 19)}</span> <b>{line.level}</b>{" "}
+      <span className="dim faint">{line.logger}</span> <span>{first}</span>
       {rest.length > 0 && (
         <details>
           <summary>
@@ -76,9 +76,9 @@ export function Logs({ start }: { start: LogLevel }) {
     <div className="logs">
       <div className="row">
         <label className="inline">
-          Show
+          Show only this level and up
           <select
-            aria-label="Show"
+            aria-label="Show only this level and up"
             value={level}
             onChange={(event) => setLevel(event.target.value as LogLevel)}
           >
@@ -89,13 +89,12 @@ export function Logs({ start }: { start: LogLevel }) {
             ))}
           </select>
         </label>
-        <label className="pick">
-          <input type="checkbox" checked={auto} onChange={(event) => setAuto(event.target.checked)} />
-          Refresh every 2 seconds
-        </label>
         <span className="space" />
-        <button onClick={() => void load()}>Refresh</button>
+        <button className="quiet" onClick={() => void load()}>
+          Refresh
+        </button>
         <button
+          className="quiet"
           disabled={!lines.length}
           onClick={() => {
             setCopied("");
@@ -105,7 +104,15 @@ export function Logs({ start }: { start: LogLevel }) {
           Copy all
         </button>
       </div>
-      <span className="dim" aria-live="polite">
+      <div className="row">
+        <span className="dim">Filters this list. Does not change what is saved.</span>
+        <span className="space" />
+        <label className="pick">
+          <input type="checkbox" checked={auto} onChange={(event) => setAuto(event.target.checked)} />
+          Refresh every 2 seconds
+        </label>
+      </div>
+      <span className="dim" aria-live="polite" hidden={!copied}>
         {copied}
       </span>
       <Problem text={error} />

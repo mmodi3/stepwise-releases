@@ -38,6 +38,7 @@ function useSettings() {
 type Saver = ReturnType<typeof useSettings>;
 
 function StatusLine({ status, restart }: { status?: Status; restart: boolean }) {
+  if (!status?.text && !restart) return null;
   return (
     <>
       {restart && <span className="dim">Applies after you restart Stepwise.</span>}
@@ -69,10 +70,12 @@ type FieldProps = {
   resetText?: string;
   lines?: boolean;
   number?: boolean;
+  /** A long single line, such as a path: it keeps the whole width. */
+  long?: boolean;
 };
 
 /** Text that is saved a moment after the typing stops, and when the field is left. */
-function TextField({ s, name, label, note, placeholder, extra, resetText, lines, number }: FieldProps) {
+function TextField({ s, name, label, note, placeholder, extra, resetText, lines, number, long }: FieldProps) {
   const { data } = s;
   const id = useId();
   const asText = (value: unknown) => (Array.isArray(value) ? value.join("\n") : String(value ?? ""));
@@ -119,7 +122,7 @@ function TextField({ s, name, label, note, placeholder, extra, resetText, lines,
   const standard = asText(data.defaults[name]);
   const input = { id, value: draft, spellCheck: false, placeholder, onBlur: () => write(draft) };
   return (
-    <div className="field">
+    <div className={`field ${lines || long ? "" : "short"}`}>
       <label htmlFor={id}>{label}</label>
       {lines ? (
         <textarea
@@ -163,15 +166,32 @@ function Choice(props: { s: Saver; name: "theme" | "log_level"; label: string; o
     if (!saved && name === "theme") applyTheme(s.data?.values.theme ?? "system");
   };
   return (
-    <div className="field">
-      <label htmlFor={id}>{props.label}</label>
-      <select id={id} value={value} onChange={(event) => void set(event.target.value)}>
-        {props.options.map(([key, words]) => (
-          <option key={key} value={key}>
-            {words}
-          </option>
-        ))}
-      </select>
+    <div className="field short">
+      {name === "theme" ? (
+        <>
+          <span className="lab" id={id}>
+            {props.label}
+          </span>
+          <span className="switch" role="group" aria-labelledby={id}>
+            {props.options.map(([key, words]) => (
+              <button key={key} aria-pressed={value === key} onClick={() => void set(key)}>
+                {words}
+              </button>
+            ))}
+          </span>
+        </>
+      ) : (
+        <>
+          <label htmlFor={id}>{props.label}</label>
+          <select id={id} value={value} onChange={(event) => void set(event.target.value)}>
+            {props.options.map(([key, words]) => (
+              <option key={key} value={key}>
+                {words}
+              </option>
+            ))}
+          </select>
+        </>
+      )}
       <div className="row tight">
         <Reset show={value !== standard} label={props.label} onReset={() => void set(standard)} />
         <StatusLine status={s.status[name]} restart={s.data.restart.includes(name)} />
@@ -260,8 +280,14 @@ export function SettingsView() {
                 s={s}
                 name="claude_path"
                 label="Claude Code program"
-                placeholder="Stepwise finds it itself"
-                note="In Terminal, which claude prints its path. In the file chooser, ⌘⇧. shows hidden folders."
+                placeholder="Found automatically"
+                long
+                note={
+                  <>
+                    Run <code>which claude</code> in Terminal and paste the path. ⌘⇧. in the file
+                    chooser shows hidden folders.
+                  </>
+                }
                 resetText="Find it myself"
                 extra={
                   canPick && (
@@ -315,8 +341,13 @@ export function SettingsView() {
                   <>
                     Run by a button after the branch is made, in your repo, without a shell. The first
                     line is the program. Placeholders:{" "}
-                    {"{repo} {branch} {base} {commit} {remote} {title} {body_file}"} (a file with
-                    the title and text). Empty means no button.
+                    {["repo", "branch", "base", "commit", "remote", "title", "body_file"].map((name) => (
+                      <span key={name}>
+                        <code>{`{${name}}`}</code>{" "}
+                      </span>
+                    ))}
+                    (<code>{"{body_file}"}</code> is a file with the title and text). Empty means no
+                    button.
                   </>
                 }
               />
@@ -340,17 +371,8 @@ export function SettingsView() {
                 label="Debug mode"
                 note="Errors show more detail, and more is logged."
               />
-              <div className="row">
-                <button disabled={opening.busy} onClick={() => void open("logs")}>
-                  Open log folder
-                </button>
-                <button disabled={opening.busy} onClick={() => void open("data")}>
-                  Open data folder
-                </button>
-              </div>
-              <Problem text={opening.error} />
               <div className="field">
-                <b>Diagnostics file</b>
+                <h3>Diagnostics file</h3>
                 <span className="dim">
                   A file with your settings, versions and recent log, to send when something is
                   wrong. It leaves out your code.
@@ -390,11 +412,6 @@ export function SettingsView() {
                   </div>
                 )}
               </div>
-              <p className="dim">
-                Settings file: <code>{data.file}</code>
-                <br />
-                You can edit it by hand while Stepwise runs. Changes are picked up.
-              </p>
             </section>
 
             <section className="card" aria-labelledby="h-log">
@@ -428,11 +445,6 @@ export function SettingsView() {
                 {update?.newer && <Download update={update} />}
               </div>
               <Problem text={checking.error} />
-              <TextField
-                s={s}
-                name="update_repo"
-                label="Where updates are looked for (owner/name)"
-              />
               {about && (
                 <dl className="about">
                   <dt>Stepwise</dt>
@@ -443,7 +455,7 @@ export function SettingsView() {
                   </dd>
                   <dt>Claude Code</dt>
                   <dd>
-                    {about.claude.version || "Not found"}{" "}
+                    {about.claude.version || <span className="busy">Not found</span>}{" "}
                     <span className="dim">{about.claude.path}</span>
                   </dd>
                   <dt>Data folder</dt>
@@ -452,6 +464,28 @@ export function SettingsView() {
                   </dd>
                 </dl>
               )}
+              <div className="row">
+                <button className="quiet" disabled={opening.busy} onClick={() => void open("logs")}>
+                  Open log folder
+                </button>
+                <button className="quiet" disabled={opening.busy} onClick={() => void open("data")}>
+                  Open data folder
+                </button>
+              </div>
+              <Problem text={opening.error} />
+              <p className="dim">
+                Settings file: <code>{data.file}</code>
+                <br />
+                You can edit it by hand while Stepwise runs. Changes are picked up.
+              </p>
+              <details className="advanced">
+                <summary>Advanced</summary>
+                <TextField
+                  s={s}
+                  name="update_repo"
+                  label="Where updates are looked for (owner/name)"
+                />
+              </details>
             </section>
           </>
         )}
