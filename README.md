@@ -1,7 +1,14 @@
 # Stepwise
 
-Point it at a git repo. Chat about a change, watch the plan grow as a graph, approve each step, and
-always keep a version that passes its checks. It runs the Claude Code you already have.
+[![CI](https://github.com/mmodi3/stepwise-releases/actions/workflows/ci.yml/badge.svg)](https://github.com/mmodi3/stepwise-releases/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/mmodi3/stepwise-releases)](../../releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+A desktop app for working with a coding agent one reviewable step at a time. Point it at a git
+repo, chat about a change, watch the plan grow as a graph, approve each step, and always keep a
+version that passes your checks. It runs the Claude Code you already have.
+
+<!-- Screenshot: add docs/screenshot.png (the plan graph beside a step under review) and link it here. -->
 
 - The agent can only read. Its code arrives as a proposal, and Stepwise writes it once you accept.
 - Everything is written to a safe copy: a git worktree outside your folder, on its own branch
@@ -10,6 +17,40 @@ always keep a version that passes its checks. It runs the Claude Code you alread
 - A pasted plan becomes boxes at once, and the agent asks only about gaps.
 - One pull request per change: a branch in your repo, and a push only when you press it.
 - While it waits for you, no agent runs.
+
+## How it works
+
+```mermaid
+flowchart LR
+    W["Window<br/>(React, in a native webview)"] <-->|"HTTP + WebSocket<br/>127.0.0.1, per-start token"| S["Local server<br/>(FastAPI)"]
+    S --> E["Task engine"]
+    E -->|agent lane| A["Claude Code<br/>read-only tools"]
+    A -->|"proposals over MCP<br/>per-run token"| S
+    E -->|build lane| C["Safe copy<br/>git worktree, branch stepwise/&lt;id&gt;"]
+    C -->|setup and check commands| C
+    C -->|"Apply to my folder"| F["Your folder"]
+    C -->|"branch, push, or your review command"| R["Remote / review tool"]
+```
+
+- **Two lanes.** The agent lane reads code and proposes steps; the build lane writes accepted steps
+  to the safe copy and runs your setup and check commands there. When both are idle, nothing runs.
+- **Edits carry through.** Change an accepted step and Stepwise carries the edit through every later
+  step that touches the same code (found with bundled language servers), then checks the result.
+
+## Design decisions
+
+- **The agent proposes; Stepwise writes.** The agent gets read-only tools plus a few tools to
+  propose code, so every change to disk passes through a person's accept.
+- **A safe copy, not your folder.** Work happens in a git worktree on its own branch. Applying to
+  your folder is a separate step and never overwrites your own uncommitted changes.
+- **Idle means idle.** No agent runs while Stepwise waits for you, so nothing burns tokens or
+  changes state behind your back.
+- **A locked-down local server.** It answers only on 127.0.0.1 under its own host name, only to its
+  own page, with a secret made at each start; the agent gets a separate secret for each run.
+- **No shell for your commands.** A custom review command is a list of words started as a program,
+  so text in a title cannot change what runs.
+- **No network unless asked.** Stepwise never phones home; updates are checked only when you press
+  **Check for updates**.
 
 ## Run
 
