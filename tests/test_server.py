@@ -15,7 +15,7 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from conftest import begin, is_alive, quiet, serving, until
-from stepwise_app import logs
+from stepwise_app import inbox, logs
 from stepwise_app.claude import ClaudeCode
 from stepwise_app.discover import Found
 from stepwise_app.mcp import Tool, ToolError, answer
@@ -425,3 +425,44 @@ def test_errors_are_logged_and_tracebacks_shown_only_in_debug(
         assert "detail" in refused.json() and refused.json()["error"].startswith("That task")
 
     play(tmp_path, scene)
+
+
+def test_the_inbox(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.INFO, logger="stepwise_app")
+    where = str(tmp_path.resolve())
+
+    async def scene(it: Service, web: httpx.AsyncClient) -> None:
+        for method, path in (("GET", "/api/inbox"), ("POST", "/api/inbox/x/done")):
+            assert (await web.request(method, path)).status_code == 403
+            wrong = {"Authorization": "Bearer wrong"}
+            assert (await web.request(method, path, headers=wrong)).status_code == 403
+        assert (await web.get("/api/inbox", headers=auth(it))).json() is None
+
+        first = inbox.write(it.home, tmp_path, "Secret words of the task", True)
+        second = inbox.write(it.home, tmp_path, "later", False)
+        for _ in range(2):  # asking twice changes nothing, and is logged once
+            found = (await web.get("/api/inbox", headers=auth(it))).json()
+            assert found == {
+                "id": first,
+                "path": where,
+                "message": "Secret words of the task",
+                "plan": True,
+            }
+        assert caplog.text.count(f"task request received for {where}") == 1
+        assert "Secret words" not in caplog.text
+
+        done = await web.post(f"/api/inbox/{first}/done", headers=auth(it))
+        assert done.status_code == 200
+        again = await web.post(f"/api/inbox/{first}/done", headers=auth(it))
+        assert again.status_code == 409
+        assert (await web.get("/api/inbox", headers=auth(it))).json()["id"] == second
+
+        outside = tmp_path / "x.json"
+        outside.write_text("{}")
+        for bad in ("..", "..%2Fx", "x", f"{second}.json"):
+            answer = await web.post(f"/api/inbox/{bad}/done", headers=auth(it))
+            assert answer.status_code in (404, 409), bad
+        assert outside.exists()
+        assert (await web.get("/api/inbox", headers=auth(it))).json()["id"] == second
+
+    play(tmp_path / "home", scene)

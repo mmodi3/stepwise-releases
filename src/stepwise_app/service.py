@@ -59,6 +59,8 @@ class Service:
         self.settings.subscribe(logs.apply)
         self.port = 0
         self.pages = 0
+        self.announced: set[str] = set()
+        """Task requests from the command line that the log has said so about."""
         self.last_page = time.monotonic()
         self._pages: set[asyncio.Event] = set()
         self.store = Store(home / "stepwise.db")

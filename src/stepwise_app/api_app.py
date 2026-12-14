@@ -1,6 +1,7 @@
 """Routes about the app itself: the agent, repos, settings, logs, diagnostics and updates."""
 
 import asyncio
+import logging
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -8,7 +9,7 @@ from typing import Any
 
 from fastapi import APIRouter
 
-from stepwise_app import __version__, diagnostics, logs
+from stepwise_app import __version__, diagnostics, inbox, logs
 from stepwise_app import settings as configuration
 from stepwise_app.api_common import (
     DiagnosticsBody,
@@ -28,6 +29,7 @@ from stepwise_app.safe_copy import open_repo
 from stepwise_app.service import Service, folder_path
 from stepwise_app.settings import BadSetting
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
 
 
@@ -186,3 +188,23 @@ async def update_look(it: It) -> dict[str, Any]:
     """Only the Check for updates button asks: Stepwise never looks by itself."""
     values = it.settings.current()
     return await asyncio.to_thread(it.updates.check, __version__, values["update_repo"])
+
+
+@router.get("/inbox")
+async def inbox_look(it: It) -> dict[str, Any] | None:
+    """The oldest task request from the command line, or null. It only fills in the form."""
+    found = await asyncio.to_thread(inbox.peek, it.home)
+    if found is None:
+        return None
+    if found.id not in it.announced:
+        it.announced.add(found.id)
+        log.info("task request received for %s", found.path.encode("unicode_escape").decode())
+    return {"id": found.id, "path": found.path, "message": found.message, "plan": found.plan}
+
+
+@router.post("/inbox/{id}/done")
+async def inbox_done(it: It, id: str) -> None:
+    """The person started the task or dismissed it."""
+    if not await asyncio.to_thread(inbox.remove, it.home, id):
+        raise Refused("That task request is not waiting any more.")
+    it.announced.discard(id)

@@ -14,7 +14,7 @@ from typing import Any
 
 import uvicorn
 
-from stepwise_app import __version__, logs
+from stepwise_app import __version__, inbox, logs
 from stepwise_app.claude import ClaudeCode
 from stepwise_app.safe_copy import home
 from stepwise_app.server import Service, make_app
@@ -64,6 +64,10 @@ class Backend:
         self.service: Service | None = None
         self.pick: Callable[[bool], str | None] | None = None
         self._thread = threading.Thread(target=self._main, daemon=True)
+
+    @property
+    def folder(self) -> Path:
+        return self._folder
 
     def start(self) -> str:
         """The address of the page, with its secret where servers never see it."""
@@ -122,6 +126,40 @@ class Backend:
                 self.stop()
 
 
+def watch_inbox(folder: Path, wake: Callable[[], None], stop: threading.Event) -> None:
+    """Calls wake whenever a task request arrives that this had not seen, until stop is set."""
+    seen: set[str] = set()
+    while not stop.is_set():
+        found = set(inbox.waiting(folder))
+        if found - seen:
+            try:
+                wake()
+            except Exception:
+                log.warning("could not bring the window forward", exc_info=True)
+        seen = found
+        stop.wait(1)
+
+
+def _bring_forward(window: Any) -> None:
+    """The window in front of the others, also when it was minimized."""
+    for step in ("restore", "show"):
+        try:
+            getattr(window, step)()
+        except Exception:
+            log.debug("window.%s did not work", step, exc_info=True)
+    if sys.platform == "darwin":  # pywebview has no way to make the app itself the active one
+        try:
+            import importlib
+
+            kit: Any = importlib.import_module("AppKit")
+            helper: Any = importlib.import_module("PyObjCTools.AppHelper")
+            helper.callAfter(
+                lambda: kit.NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+            )
+        except Exception:
+            log.debug("could not activate the app", exc_info=True)
+
+
 def open_app(browser: bool, serve: bool) -> int:
     try:
         held = lock(home())
@@ -168,14 +206,23 @@ def _open_window(backend: Backend, debug: bool = False) -> bool:
 
         backend.pick = pick
         started: list[str] = []
+        over = threading.Event()
 
         def begin() -> None:
             started.append(backend.start())
             window.load_url(started[0])
             log.info("window open")
+            threading.Thread(
+                target=watch_inbox,
+                args=(backend.folder, lambda: _bring_forward(window), over),
+                daemon=True,
+            ).start()
 
         # private_mode: the page keeps nothing on disk.
-        view.start(begin, gui="edgechromium" if sys.platform == "win32" else None, debug=debug)
+        try:
+            view.start(begin, gui="edgechromium" if sys.platform == "win32" else None, debug=debug)
+        finally:
+            over.set()
         return True
     except Exception as error:
         log.warning("no window (%s); using the browser", error, exc_info=True)
