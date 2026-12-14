@@ -37,5 +37,24 @@ rm -rf "$target/Stepwise.app"
 ditto "$mount/Stepwise.app" "$target/Stepwise.app"
 xattr -dr com.apple.quarantine "$target/Stepwise.app" 2> /dev/null || true
 
+# A short `stepwise` command, so that a coding agent can hand a task to the app. It is ours only
+# while it has the marker below; one that someone else wrote is left alone.
+bin="$HOME/.local/bin"
+wrapper="$bin/stepwise"
+marker="# Installed by the Stepwise installer"
+if [ ! -e "$wrapper" ] || grep -q "^$marker" "$wrapper" 2> /dev/null; then
+  mkdir -p "$bin"
+  printf '#!/bin/sh\n%s\nexec "%s/Stepwise.app/Contents/MacOS/stepwise-app" "$@"\n' \
+    "$marker" "$target" > "$wrapper.new"
+  chmod 755 "$wrapper.new"
+  mv -f "$wrapper.new" "$wrapper"
+  case ":$PATH:" in
+    *":$bin:"*) ;;
+    *) echo "To use the stepwise command, add $bin to your PATH: export PATH=\"\$HOME/.local/bin:\$PATH\"" ;;
+  esac
+else
+  echo "Left $wrapper alone: it is not Stepwise's."
+fi
+
 echo "Stepwise is in $target. Opening it…"
 open "$target/Stepwise.app"

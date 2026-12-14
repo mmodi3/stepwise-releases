@@ -63,6 +63,32 @@ flowchart LR
 - **No network unless asked.** Stepwise never phones home; updates are checked only when you press
   **Check for updates**.
 
+## Hand a task to Stepwise from your agent
+
+Tell Claude Code, Kiro or another coding agent to open Stepwise with a task, and Stepwise opens
+with the repo and the task already filled in:
+
+    stepwise new --repo "$PWD" --plan --file plan.md    # a plan, to be done step by step
+    stepwise new --repo "$PWD" "Add a retry to the upload"
+
+`stepwise` is a short command the installer puts in `~/.local/bin` (add that folder to your PATH if
+it is not there); from source, use `uv run stepwise-app new ...`. A task of `-` is read from
+standard input. If Stepwise is not open, it is started; if it is, its window comes forward.
+
+**Nothing runs until you press the start button.** A request only fills in the form, and Stepwise
+still asks you to confirm the repo's setup and check commands. If you are already typing a task,
+Stepwise offers the new one in a banner (**Use it** or **Dismiss**) instead of replacing yours.
+Requests wait in `inbox/` in the data folder for a day, at most 20 of them.
+
+To teach your agent, add this to `AGENTS.md`, `CLAUDE.md` or `.kiro/steering/stepwise.md` (also in
+[docs/agents.md](docs/agents.md)):
+
+```markdown
+When the user asks to do work in Stepwise, run `stepwise new --repo "$PWD" --plan --file <plan.md>`
+for a step-by-step plan, or `stepwise new --repo "$PWD" "<task>"` for a short task. Do not start the
+work yourself: Stepwise waits for the user to press Start.
+```
+
 ## Run
 
 Needs Windows or a Mac, Git and Claude Code (signed in). To run from source, also uv and Node.js.
@@ -97,6 +123,7 @@ and tries the app without publishing it.
 | What happens next in a task | `engine.py` puts together the parts in `work/`: the build lane, the agent lane, carrying edits, the person's actions, the pull request, and the window's view. Also `models.py`, `store.py` |
 | Pasted plans, and the pull request | `pasted.py`, `pull_request.py` |
 | The safe copy, and applying it | `safe_copy.py`, `git.py` |
+| Tasks handed over from the command line | `inbox.py`, `cli.py` (`new`) |
 | Local server and window | `server.py` (security and sockets), `service.py`, routes in `api_app.py` and `api_tasks.py`, `window.py`, and `ui/` |
 
 ## Debugging

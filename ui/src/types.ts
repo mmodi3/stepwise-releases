@@ -189,6 +189,9 @@ export type Opened = {
   missing: string[];
 };
 
+/** A task left by the command line: it only fills in the form. */
+export type Inbox = { id: string; path: string; message: string; plan: boolean };
+
 export type ThemeSetting = "system" | "light" | "dark";
 export type LogLevel = "DEBUG" | "INFO" | "WARNING" | "ERROR";
 

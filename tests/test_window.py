@@ -14,6 +14,7 @@ import pytest
 from playwright.sync_api import Browser, Locator, Page, expect, sync_playwright
 
 from conftest import CHECK, app_command, run_git
+from stepwise_app import inbox
 from stepwise_app.server import WEB
 
 END = "ControlOrMeta+End"  # to the end of the code: Ctrl+End, or Cmd+End on a Mac
@@ -710,3 +711,70 @@ def test_a_diagnostics_file_is_made_and_named(page: Page) -> None:
     made = page.get_by_role("status").filter(has_text="Made")
     expect(made).to_contain_text("diagnostics")
     expect(made.get_by_role("button", name="Open folder")).to_be_visible()
+
+
+def waiting(tmp_path: Path) -> list[str]:
+    folder = tmp_path / "home" / "inbox"
+    return sorted(entry.name for entry in folder.iterdir()) if folder.exists() else []
+
+
+def test_a_task_from_the_command_line_fills_the_form(
+    page: Page, repo: Path, tmp_path: Path
+) -> None:
+    inbox.write(tmp_path / "home", repo, "Change the greeting to hello", False)
+    # The repo's commands have not been confirmed yet, and that step stays.
+    note = page.get_by_role("status")
+    expect(note).to_contain_text("From the command line. Confirm these commands")
+    page.get_by_label("Build and test").fill(CHECK)
+    page.get_by_role("button", name="Use these").click()
+    expect(page.get_by_label("What do you want to change?")).to_have_value(
+        "Change the greeting to hello"
+    )
+    expect(note).to_have_text("From the command line. Check it and press Plan it.")
+    shot(page, "from-the-command-line")
+    assert len(waiting(tmp_path)) == 1  # nothing started, and it is still there
+    page.get_by_role("button", name="Plan it").click()
+    expect(box(page, "goal")).to_be_visible()
+    for _ in range(50):  # the page tells Stepwise as it goes on to the task
+        if not waiting(tmp_path):
+            break
+        page.wait_for_timeout(100)
+    assert waiting(tmp_path) == []  # starting it finished the request
+
+
+def test_a_plan_from_the_command_line(page: Page, repo: Path, tmp_path: Path) -> None:
+    plan = "## Plan\n1. Change the greeting in app.py\n2. Add a shout in shout.py, after step 1"
+    inbox.write(tmp_path / "home", repo, plan, True)
+    page.get_by_label("Build and test").fill(CHECK)
+    page.get_by_role("button", name="Use these").click()
+    expect(page.get_by_role("group", name="Your plan")).to_contain_text("2 steps")
+    expect(page.get_by_role("status")).to_have_text(
+        "From the command line. Check it and press Use this plan."
+    )
+
+
+def test_a_task_does_not_replace_what_is_being_typed(
+    page: Page, repo: Path, tmp_path: Path
+) -> None:
+    open_repo(page, repo)
+    page.get_by_label("Build and test").fill(CHECK)
+    page.get_by_role("button", name="Use these").click()
+    words = page.get_by_label("What do you want to change?")
+    words.fill("My own half-written task")
+    inbox.write(tmp_path / "home", repo, "From the agent", False)
+    banner = page.get_by_role("group", name="A task is waiting")
+    expect(banner).to_contain_text("A task is waiting from the command line")
+    expect(words).to_have_value("My own half-written task")
+    assert len(waiting(tmp_path)) == 1
+    banner.get_by_role("button", name="Dismiss").click()
+    expect(banner).to_have_count(0)
+    page.wait_for_timeout(2_500)  # a look or two later, it does not come back
+    assert waiting(tmp_path) == []
+    expect(banner).to_have_count(0)
+    expect(words).to_have_value("My own half-written task")
+
+    # Use it does replace, when the person says so.
+    inbox.write(tmp_path / "home", repo, "From the agent again", False)
+    banner.get_by_role("button", name="Use it").click()
+    expect(page.get_by_label("What do you want to change?")).to_have_value("From the agent again")
+    expect(page.get_by_role("status")).to_contain_text("From the command line")
