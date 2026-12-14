@@ -1,0 +1,154 @@
+name: Release
+
+# Builds Stepwise for the Mac from its private source and publishes it here. This repository is
+# public, so its Mac runners are free. The source is only checked out on the runner: it is never
+# committed, cached or uploaded, and the build keeps its output to itself, so the public log holds
+# no code. Only the disk image and the release notes are published.
+#
+# Start it from the Actions tab (Run workflow) or: gh workflow run release.yml -R mmodi3/stepwise-releases
+# SOURCE_TOKEN: a fine-grained token for mmodi3/Stepwise only, with Contents read-only.
+#
+# Keep it so: no pull_request trigger, no cache, no artifacts, and nothing that prints files.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag or commit of the source to release
+        default: main
+        required: true
+
+permissions:
+  contents: write  # to make the release in this repository
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      STEPWISE_BUILD_FAST: "1"
+      UV_PYTHON_PREFERENCE: only-system  # Nuitka wants a normal Python, not uv's own builds
+      UV_PYTHON: "3.12"
+      LOGS: ${{ runner.temp }}/logs
+    steps:
+      - name: Get the source (kept on this runner only)
+        uses: actions/checkout@v4
+        with:
+          repository: mmodi3/Stepwise
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.SOURCE_TOKEN }}
+          persist-credentials: false
+          path: source
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: false
+
+      - name: Version
+        id: version
+        working-directory: source
+        run: |
+          number="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          echo "Releasing Stepwise v$number"
+          if gh release view "v$number" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::error::v$number is released already. Raise the version in pyproject.toml."
+            exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      # Every step below writes its output to a file on the runner, never to the public log.
+      - name: Install
+        working-directory: source
+        run: |
+          mkdir -p "$LOGS"
+          {
+            uv sync --locked
+            uv run playwright install webkit
+            (cd servers && npm ci --ignore-scripts --no-fund --no-audit)
+            npm install -g @anthropic-ai/claude-code --no-fund --no-audit
+            uv run scripts/build.py --ui
+          } > "$LOGS/install.txt" 2>&1 || { echo "::error::Install failed"; exit 1; }
+          echo "ok"
+
+      - name: Tests from source (names of failures only)
+        working-directory: source
+        run: |
+          quiet=(-q --tb=no -p no:warnings -rf --no-header)
+          if uv run pytest "${quiet[@]}" > "$LOGS/tests.txt" 2>&1; then echo "ok"; exit 0; fi
+          # One retry of what failed, for the timing tests that are slow on these runners.
+          if uv run pytest "${quiet[@]}" --lf > "$LOGS/retry.txt" 2>&1; then
+            echo "ok after one retry"; exit 0
+          fi
+          grep -E '^(FAILED|ERROR) ' "$LOGS/retry.txt" | sed -E 's/ - .*//' || true
+          echo "::error::Tests failed"
+          exit 1
+
+      - name: Compile the app and make the disk image
+        working-directory: source
+        run: |
+          uv run scripts/build.py --no-test > "$LOGS/build.txt" 2>&1 || {
+            echo "::error::The build failed. Run the Mac build in the private repo to see why."
+            exit 1
+          }
+          ls build/Stepwise-*.dmg
+
+      - name: Smoke test of the disk image, as a person opens it
+        working-directory: source
+        run: |
+          mount="$(mktemp -d)"
+          drop="$(mktemp -d)"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" build/Stepwise-*.dmg > /dev/null
+          trap 'hdiutil detach "$mount" -force > /dev/null 2>&1 || true' EXIT
+          ditto "$mount/Stepwise.app" "$drop/Stepwise.app"
+          hdiutil detach "$mount" > /dev/null
+          xattr -dr com.apple.quarantine "$drop/Stepwise.app"
+          uv run scripts/smoke.py "$drop/Stepwise.app/Contents/MacOS/stepwise-app" --full > "$LOGS/smoke.txt" 2>&1 || {
+            grep -E '^(ok|FAIL)' "$LOGS/smoke.txt" | cut -c1-120 || true
+            echo "::error::Smoke test failed"
+            exit 1
+          }
+          echo "ok"
+
+      - name: Tests of the compiled app (names of failures only)
+        working-directory: source
+        run: |
+          export STEPWISE_APP="$PWD/build/Stepwise.app/Contents/MacOS/stepwise-app"
+          quiet=(-q --tb=no -p no:warnings -rf --no-header)
+          if ! uv run pytest "${quiet[@]}" tests/test_app.py tests/test_window.py > "$LOGS/app-tests.txt" 2>&1; then
+            uv run pytest "${quiet[@]}" --lf tests/test_app.py tests/test_window.py > "$LOGS/app-retry.txt" 2>&1 || {
+              grep -E '^(FAILED|ERROR) ' "$LOGS/app-retry.txt" | sed -E 's/ - .*//' || true
+              echo "::error::Tests of the compiled app failed"
+              exit 1
+            }
+          fi
+          echo "ok"
+
+      - name: Publish
+        working-directory: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.number }}
+        run: |
+          notes="release-notes/$VERSION.md"
+          [ -f "$notes" ] || { echo "Stepwise v$VERSION." > "$RUNNER_TEMP/notes.md"; notes="$RUNNER_TEMP/notes.md"; }
+          gh release create "v$VERSION" build/Stepwise-*.dmg -R "$GITHUB_REPOSITORY" \
+            --target main --title "Stepwise v$VERSION" --notes-file "$notes"
+          echo "https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the source from the runner
+        if: always()
+        run: rm -rf source "$LOGS"
