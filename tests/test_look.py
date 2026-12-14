@@ -1,6 +1,6 @@
 """Screenshots of every screen, dark and light, for reviewing the design. Only with STEPWISE_SHOTS:
 
-    STEPWISE_SHOTS=/tmp/look uv run pytest tests/test_look.py
+STEPWISE_SHOTS=/tmp/look uv run pytest tests/test_look.py
 """
 
 import os
@@ -10,7 +10,12 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from stepwise_app import inbox
-from test_window import begin, box, browser, open_repo, page  # noqa: F401  (fixtures)
+import test_window
+from test_window import begin, box, open_repo
+
+# The window tests' fixtures, used here too.
+browser = test_window.browser
+page = test_window.page
 
 FOLDER = os.environ.get("STEPWISE_SHOTS", "")
 pytestmark = pytest.mark.skipif(not FOLDER, reason="only to look at the design")
