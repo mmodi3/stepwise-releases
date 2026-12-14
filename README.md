@@ -43,10 +43,10 @@ and tries the app without publishing it.
 |---|---|
 | Starting and ending Claude Code | `claude.py`, `run.py`, `process_tree.py` |
 | What the agent may send | `agent_tools.py`, `mcp.py` |
-| What happens next in a task | `engine.py`, `models.py`, `store.py` |
+| What happens next in a task | `engine.py` puts together the parts in `work/`: the build lane, the agent lane, carrying edits, the person's actions, the pull request, and the window's view. Also `models.py`, `store.py` |
 | Pasted plans, and the pull request | `pasted.py`, `pull_request.py` |
 | The safe copy, and applying it | `safe_copy.py`, `git.py` |
-| Local server and window | `server.py`, `window.py`, and `ui/` |
+| Local server and window | `server.py` (security and sockets), `service.py`, routes in `api_app.py` and `api_tasks.py`, `window.py`, and `ui/` |
 
 ## Debugging
 

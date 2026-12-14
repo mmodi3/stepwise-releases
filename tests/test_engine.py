@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 
 from conftest import begin, is_alive, quiet, run_git, serving, until
-from stepwise_app import engine
 from stepwise_app.engine import Refused, Work
 from stepwise_app.models import Step
+from stepwise_app.work import limits
 
 
 def step(work: Work, id: str) -> Step:
@@ -102,7 +102,7 @@ def test_waiting_costs_nothing(tmp_path: Path, repo: Path) -> None:
 def test_an_agent_that_will_not_leave_is_ended(
     tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(engine, "GRACE", 0.5)
+    monkeypatch.setattr(limits, "GRACE", 0.5)
 
     async def play() -> None:
         async with serving(tmp_path / "home") as service:
@@ -134,7 +134,7 @@ def test_failed_checks_go_back_twice(tmp_path: Path, repo: Path) -> None:
 def test_after_two_tries_the_person_decides(
     tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(engine, "TRIES", 1)
+    monkeypatch.setattr(limits, "TRIES", 1)
 
     async def play() -> None:
         async with serving(tmp_path / "home") as service:
@@ -158,7 +158,7 @@ def test_after_two_tries_the_person_decides(
 
 
 def test_keep_a_failing_step(tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(engine, "TRIES", 0)
+    monkeypatch.setattr(limits, "TRIES", 0)
 
     async def play() -> None:
         async with serving(tmp_path / "home") as service:

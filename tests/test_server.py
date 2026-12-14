@@ -287,7 +287,7 @@ def test_the_claude_path_follows_the_agent_choice(
     def look_at(path: Path) -> Found | None:
         return Found("claude", "Claude Code", "1.0.0", str(path)) if path == program else None
 
-    monkeypatch.setattr("stepwise_app.server.look_at", look_at)
+    monkeypatch.setattr("stepwise_app.service.look_at", look_at)
 
     async def scene(it: Service, web: httpx.AsyncClient) -> None:
         refused = await web.post(

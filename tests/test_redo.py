@@ -7,10 +7,10 @@ from pathlib import Path
 import pytest
 
 from conftest import begin, quiet, run_git, serving, until
-from stepwise_app import engine
 from stepwise_app.engine import Refused, Work
 from stepwise_app.models import Step, Task
 from stepwise_app.redo import later
+from stepwise_app.work import limits
 
 CHECK_NOW = "from limit import LIMIT\n\n\ndef can(amount):\n    return amount <= LIMIT\n"
 CHECK_NEW = CHECK_NOW.replace("<= LIMIT", "<= LIMIT, 'Too big'")
@@ -181,7 +181,7 @@ def test_reopen_with_a_note(tmp_path: Path, shop: Path) -> None:
 def test_a_failed_check_after_an_edit(
     tmp_path: Path, shop: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(engine, "TRIES", 0)
+    monkeypatch.setattr(limits, "TRIES", 0)
 
     async def scene(work: Work) -> None:
         good = work.task.good
@@ -198,7 +198,7 @@ def test_a_failed_check_after_an_edit(
 
 
 def test_keep_a_failing_edit(tmp_path: Path, shop: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(engine, "TRIES", 0)
+    monkeypatch.setattr(limits, "TRIES", 0)
 
     async def scene(work: Work) -> None:
         good = work.task.good
