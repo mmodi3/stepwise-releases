@@ -134,6 +134,47 @@ function place(shown: Shown[], edges: { from: string; to: string }[]): Laid {
   );
 }
 
+export const DECISIONS = "fold:decisions";
+
+/**
+ * Decisions the person need not answer, that no step hangs from, are one node rather than a row:
+ * they are notes on the plan, and the steps are what the chart is for.
+ */
+function foldDecisions(shown: Shown[], edges: { from: string; to: string }[]) {
+  const parents = new Set(edges.map((edge) => edge.from));
+  const quiet = shown.filter(
+    (item) => item.kind === "decision" && !item.turn && item.look !== "work" && !parents.has(item.id),
+  );
+  if (quiet.length < 2) return { shown, edges };
+  const ids = new Set(quiet.map((item) => item.id));
+  const first = quiet[0] as Shown;
+  const decided = quiet.every((item) => item.look === "done");
+  const folded: Shown = {
+    id: DECISIONS,
+    kind: "decisions",
+    step: first.step,
+    run: quiet.map((item) => item.step),
+    look: decided ? "done" : "proposed",
+    station: decided ? "forkd" : first.station,
+    turn: false,
+  };
+  const next: Shown[] = [];
+  for (const item of shown) {
+    if (!ids.has(item.id)) next.push(item);
+    else if (item === first) next.push(folded);
+  }
+  const seen = new Set<string>();
+  const nextEdges = edges
+    .map(({ from, to }) => ({ from, to: ids.has(to) ? DECISIONS : to }))
+    .filter(({ from, to }) => {
+      const id = `${from}>${to}`;
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+  return { shown: next, edges: nextEdges };
+}
+
 /**
  * The chart for a task. A long plan folds runs of passed steps into one stack, except the newest
  * passed step's rank, a run that holds the selection, and a run the person opened.
@@ -141,7 +182,7 @@ function place(shown: Shown[], edges: { from: string; to: string }[]): Laid {
 export function planOf(task: Task, room: number, keep: Set<string>): Plan {
   const turn = new Set(yourTurn(task).map((step) => step.id));
   const steps = inOrder(task);
-  const shown: Shown[] = steps.map((step) => ({
+  let shown: Shown[] = steps.map((step) => ({
     id: step.id,
     kind: KINDS[step.type],
     step,
@@ -149,7 +190,9 @@ export function planOf(task: Task, room: number, keep: Set<string>): Plan {
     turn: turn.has(step.id),
     ...lookOf(step, task, turn),
   }));
-  const edges = edgesOf(steps);
+  const all = foldDecisions(shown, edgesOf(steps));
+  shown = all.shown;
+  const edges = all.edges;
   const laid = place(shown, edges);
   const tall = laid.height * 0.85 > room - 120;
   if (shown.length < 15 && !tall) return { shown, edges, laid, folded: new Map() };
@@ -267,6 +310,35 @@ function PlanNode({ data }: NodeProps<PlanNodeType>) {
             Steps {first} to {last} passed
           </b>
           <span className="nstat">Show</span>
+        </button>
+        {port && <span className={`port ${port}`} />}
+        <Ends />
+      </>
+    );
+  }
+  if (item.kind === "decisions") {
+    const count = item.run.length;
+    const inside = item.run.some((one) => one.id === selected);
+    return (
+      <>
+        <button
+          className={`node n-decisions n-${item.look} n-calm${inside ? " n-sel" : ""}`}
+          data-fold={item.id}
+          aria-pressed={inside}
+          aria-label={`${count} decisions, ${item.look === "done" ? "made" : "proposed"}`}
+          tabIndex={ctx.tabStop === item.id ? 0 : -1}
+          title={item.run.map((one) => one.title).join("\n")}
+          onClick={() => ctx.onSelect((item.run[0] as Step).id)}
+          onKeyDown={(event) => ctx.onKey(item.id, event)}
+          onFocus={() => ctx.onFocusNode(item.id)}
+        >
+          <svg className="shape" width={SIZES.decisions[0]} height={SIZES.decisions[1]} aria-hidden="true">
+            <path d={lozenge(...SIZES.decisions)} strokeLinejoin="round" />
+          </svg>
+          <Station kind={item.station} size="mid" />
+          <b>{count} decisions</b>
+          <span className="dim">{item.look === "done" ? "made" : "proposed"}</span>
+          <span className="nstat">Read</span>
         </button>
         {port && <span className={`port ${port}`} />}
         <Ends />

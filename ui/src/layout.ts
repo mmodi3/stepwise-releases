@@ -2,12 +2,13 @@
 // orthogonal lines with rounded corners that share a trunk when they fork and merge when they join.
 // Pure numbers, no React: the same input always gives the same picture.
 
-export type Kind = "goal" | "decision" | "step" | "command" | "check" | "pr" | "stack";
+export type Kind = "goal" | "decision" | "decisions" | "step" | "command" | "check" | "pr" | "stack";
 
 /** Width and height of each kind. State never changes a size, so the chart only moves when the plan does. */
 export const SIZES: Record<Kind, [number, number]> = {
   goal: [320, 56],
   decision: [280, 46],
+  decisions: [260, 46],
   step: [240, 76],
   command: [280, 56],
   check: [280, 56],

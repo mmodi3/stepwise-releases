@@ -516,6 +516,19 @@ button.node.n-decision:hover:enabled .shape path { fill: color-mix(in srgb, var(
 .node.n-check.n-fail .nstat, .node.n-command.n-fail .nstat { color: var(--fail-text); font-weight: 600; }
 .node.n-command.n-you .nstat { color: var(--you-text); font-weight: 600; }
 
+/* Decisions nobody needs to answer, folded into one */
+.node.n-decisions { background: none; border: 0; box-shadow: none; border-radius: 0; align-items: center; gap: 7px; padding: 0 28px 0 26px; font: 400 13px/20px var(--sans); }
+button.node.n-decisions:hover:enabled { background: none; }
+button.node.n-decisions:hover:enabled .shape path { fill: color-mix(in srgb, var(--pane) 96%, var(--text)); }
+.node.n-decisions > svg.shape { position: absolute; inset: 0; overflow: visible; }
+.node.n-decisions .shape path { fill: var(--pane); stroke: var(--line-2); stroke-width: 1; }
+.node.n-decisions.n-proposed .shape path { fill: color-mix(in srgb, var(--pane) 55%, transparent); stroke: var(--todo); stroke-dasharray: 3 3; }
+.node.n-decisions.n-done .shape path { stroke: color-mix(in srgb, var(--pass) 62%, var(--pane)); }
+.node.n-decisions.n-sel, .node.n-decisions:focus-visible { outline-offset: 1px; border-radius: 6px; }
+.node.n-decisions b { font-weight: 600; position: relative; }
+.node.n-decisions .dim { color: var(--text-2); position: relative; }
+.node.n-decisions .nstat { margin-left: auto; color: var(--focus); font-weight: 500; font-size: 12px; position: relative; }
+
 /* A run of passed steps, folded */
 .node.n-stack { align-items: center; gap: 8px; padding: 0 12px; font: 400 13px/20px var(--sans);
   border-color: color-mix(in srgb, var(--pass) 62%, var(--pane));
@@ -927,3 +940,9 @@ html[data-inactive] .top :is(.crumb .repo, .seg button[aria-pressed="true"]) { c
   .jump, .chip { border: 1px solid CanvasText; }
   .flow .react-flow__background { display: none; }
 }
+
+/* The other decisions, under the one open in the panel */
+.others { display: grid; gap: 2px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.others h3 { margin: 0 0 4px; font: 600 12px/16px var(--sans); color: var(--text-2); }
+.others button { justify-content: flex-start; text-align: left; gap: 8px; min-height: 30px; font-weight: 400; }
+.others button[aria-current="true"] { font-weight: 600; }

@@ -46,6 +46,10 @@ function kindOf(step: Step, task: Task): string {
     return `Code step ${numberOf(step, task).trim()} of ${all}`;
   }
   if (step.type === "check") return "The whole change";
+  if (step.type === "decision") {
+    const all = task.steps.filter((other) => other.type === "decision");
+    if (all.length > 1) return `Decision ${all.indexOf(step) + 1} of ${all.length}`;
+  }
   return TYPE_NAMES[step.type];
 }
 
@@ -218,6 +222,8 @@ function DecisionBody(props: PanelProps) {
     }
   };
   const asking = open || changing;
+  const others = task.steps.filter((other) => other.type === "decision");
+  const turn = new Set(yourTurn(task).map((one) => one.id));
   return (
     <>
       <div className="pbody">
@@ -240,6 +246,22 @@ function DecisionBody(props: PanelProps) {
         )}
         <Problem text={error} />
         {isRoot && <RedoSummary {...props} details={details} />}
+        {others.length > 1 && (
+          <nav className="others" aria-label="All decisions">
+            <h3>All decisions</h3>
+            {others.map((other) => (
+              <button
+                key={other.id}
+                className="quiet"
+                aria-current={other.id === step.id}
+                onClick={() => props.onSelect(other.id)}
+              >
+                <Station kind={stationOf(other, task, turn)} size="tiny" />
+                {other.title}
+              </button>
+            ))}
+          </nav>
+        )}
       </div>
       {isRoot ? (
         <ActionBar what="Accept keeps your answer and everything it changed, if the check passes.">

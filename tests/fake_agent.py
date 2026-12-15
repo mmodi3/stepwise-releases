@@ -274,6 +274,37 @@ def flow(prompt: str) -> None:
     if "answer by chat" in prompt:
         tools.use("decision", id="tone", title="Which greeting", choice="Howdy")
         return
+    if "a plan with notes" in prompt:
+        for id, title in [
+            ("p", "Partition keys are year, month, day"),
+            ("s", "Store the dataset config in the stack"),
+            ("g", "Glue role name is set explicitly"),
+            ("f", "Failure alerts: no new alarm"),
+            ("o", "Deploy order: this stack first"),
+        ]:
+            tools.use("decision", id=f"note-{id}", title=title, choice="As proposed")
+        titles = [
+            "Add the dataset config",
+            "Create the load job",
+            "Extend the stack",
+            "Extend the role",
+            "Wire the stack into the app",
+            "Add tests",
+        ]
+        tools.use(
+            "plan",
+            steps=[
+                {
+                    "id": f"n{n}",
+                    "title": title,
+                    "sketch": "...",
+                    "paths": [f"n{n}.py"],
+                    "needs": [f"n{n - 1}"] if n else [],
+                }
+                for n, title in enumerate(titles)
+            ],
+        )
+        return
     if many := re.search(r"big plan of (\d+)", prompt):
         count = int(many[1])
         for number in range(count // 4):

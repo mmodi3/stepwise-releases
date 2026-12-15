@@ -526,17 +526,36 @@ def test_a_missing_check_program_is_named(page: Page, repo: Path, tmp_path: Path
     expect(page.get_by_label("Agent").get_by_text("Claude Code")).to_be_visible()
 
 
+def test_decisions_no_step_hangs_from_are_one_node(page: Page, repo: Path) -> None:
+    begin(page, repo, "a plan with notes", "")
+    fold = page.locator('[data-fold="fold:decisions"]')
+    expect(fold).to_contain_text("5 decisions")
+    expect(page.locator(".decided")).to_have_count(0)
+    expect(box(page, "n0")).to_be_visible()
+    shot(page, "p46-decisions-folded")
+    fold.click()
+    side = page.get_by_label("Step", exact=True)
+    expect(side).to_contain_text("Decision 1 of 5")
+    side.get_by_role("navigation", name="All decisions").get_by_role(
+        "button", name="Glue role name"
+    ).click()
+    expect(side).to_contain_text("Decision 3 of 5")
+    expect(fold).to_have_class(re.compile(r"\bn-sel\b"))
+    shot(page, "p46-decisions-open")
+
+
 @pytest.mark.parametrize("count", [5, 20, 60])
 def test_who_must_act_is_clear_at_any_size(page: Page, repo: Path, count: int) -> None:
     begin(page, repo, f"big plan of {count}", "")
     expect(box(page, f"s{count - 1}")).to_be_attached()
     expect(page.locator(".node.n-turn")).to_have_count(0)
+    shot(page, f"p45-graph-{count}-ready")
     page.get_by_role("button", name="Start", exact=True).click()
     expect(page.locator(".node.n-turn")).to_have_count(1)
     expect(box(page, "s0")).to_contain_text("Needs your review")
     page.get_by_role("button", name="1 step needs you").click()
     expect(box(page, "s0")).to_be_in_viewport()
-    assert page.locator(".decided").count() == count // 4
+    assert page.locator(".decided").count() == count // 4  # each drives a step, so each is shown
     shot(page, f"p45-graph-{count}-dark")
     page.keyboard.press("ControlOrMeta+,")  # the theme is in Settings
     page.get_by_role("group", name="Theme", exact=True).get_by_role("button", name="Light").click()
@@ -579,9 +598,11 @@ def test_a_pasted_plan_is_shown_first_and_becomes_boxes(page: Page, repo: Path) 
     page.get_by_label("Your own answer").fill("!")
     side.get_by_role("button", name="Answer", exact=True).click()
     # The answer must be in before Start, or the step waits for it and is never written.
-    # Answered, the decision is a row on the rail that says its answer; step 1 opens.
-    graph = page.get_by_label("Graph")
-    expect(graph.get_by_role("button", name=re.compile(r"^Decision, .*, !$"))).to_be_visible()
+    # Answered, the question joins the plan's other decision in one node, and still says its answer.
+    fold = page.locator('[data-fold="fold:decisions"]')
+    expect(fold).to_contain_text("2 decisions")
+    fold.click()
+    expect(side).to_contain_text("!")
     page.get_by_role("button", name="Start", exact=True).click()
     greeting = page.locator("button[data-step^=change-the-greeting]")
     expect(greeting).to_contain_text("Needs your review")
