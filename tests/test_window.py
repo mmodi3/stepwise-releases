@@ -348,11 +348,10 @@ def test_a_real_editor(page: Page, repo: Path) -> None:
     expect(page.locator(".cm-tooltip-hover").first).to_contain_text("loudly")
     shot(page, "p45-editor-hover")
 
-    # Go to the definition: another file, read only. The hover note goes away first, as it does
-    # when a hand leaves the code.
+    # Go to the definition: another file, read only. The code keeps the keyboard, so no click is
+    # needed (on a Mac the hover note can still cover the code for a moment).
     page.mouse.move(5, 5)
-    expect(page.locator(".cm-tooltip-hover")).to_have_count(0)
-    code.click()
+    code.focus()
     page.keyboard.press(END)
     for _ in range(8):
         page.keyboard.press("ArrowLeft")
@@ -556,10 +555,14 @@ def test_a_pasted_plan_is_shown_first_and_becomes_boxes(page: Page, repo: Path) 
     words = page.get_by_label("What do you want to change?")
     words.fill("Just a small change")
     page.get_by_role("button", name="Plan it").wait_for()
-    words.fill(
+    pasted = (
         "# Greet\n\n## Open questions\n- Which mark?\n\n## Plan\n"
         "1. Change the greeting in app.py and test_app.py\n2. Add a shout in shout.py, after step 1"
     )
+    words.fill(pasted)
+    if words.input_value() != pasted:  # WebKit can drop a fill that lands mid-render; a person retypes
+        words.fill(pasted)
+    expect(words).to_have_value(pasted)
     offer = page.get_by_role("group", name="Your plan")
     expect(offer).to_contain_text("2 steps, 1 question")
     expect(offer.get_by_role("listitem").nth(1)).to_contain_text("after 1")
