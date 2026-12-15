@@ -142,22 +142,53 @@ def watch_inbox(folder: Path, wake: Callable[[], None], stop: threading.Event) -
 
 def _bring_forward(window: Any) -> None:
     """The window in front of the others, also when it was minimized."""
+    if sys.platform == "darwin":
+        activate(window)
+        return
     for step in ("restore", "show"):
         try:
             getattr(window, step)()
         except Exception:
             log.debug("window.%s did not work", step, exc_info=True)
-    if sys.platform == "darwin":  # pywebview has no way to make the app itself the active one
-        try:
-            import importlib
 
-            kit: Any = importlib.import_module("AppKit")
-            helper: Any = importlib.import_module("PyObjCTools.AppHelper")
-            helper.callAfter(
-                lambda: kit.NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
-            )
-        except Exception:
-            log.debug("could not activate the app", exc_info=True)
+
+def activate(window: Any, later: Callable[[Callable[[], None]], None] | None = None) -> bool:
+    """On a Mac: the app made the active one and its window the key one, restored if it was
+    minimized, all on the main thread as AppKit needs. True when it was asked for.
+
+    pywebview's own show() does not say whether it worked, and AppKit is told directly here so
+    that each part is tried and a refusal is logged.
+    """
+    native = getattr(window, "native", None)
+    if native is None:
+        log.info("could not bring the window forward: the window is not made yet")
+        return False
+    try:
+        kit, helper = chrome.modules()
+    except Exception as error:
+        log.info("could not bring the window forward: %s", error)
+        return False
+
+    def act() -> None:
+        app = kit.NSApplication.sharedApplication()
+        steps: list[tuple[str, Callable[[], object]]] = [
+            ("unhide", lambda: app.unhide_(None)),
+            ("restore", lambda: native.isMiniaturized() and native.deminiaturize_(None)),
+            ("order front", lambda: native.makeKeyAndOrderFront_(None)),
+            ("activate", lambda: app.activateIgnoringOtherApps_(True)),
+        ]
+        for name, step in steps:
+            try:
+                step()
+            except Exception as error:
+                log.info("could not bring the window forward (%s): %s", name, error)
+
+    try:
+        (later or helper.callAfter)(act)
+    except Exception as error:
+        log.info("could not bring the window forward: %s", error)
+        return False
+    return True
 
 
 def open_app(browser: bool, serve: bool) -> int:

@@ -197,8 +197,19 @@ export type Opened = {
   missing: string[];
 };
 
-/** A task left by the command line: it only fills in the form. */
-export type Inbox = { id: string; path: string; message: string; plan: boolean };
+/** A task left by the command line: it only fills in the form. Commands and mode are null when
+ * the request does not say them; a command of "" means none. */
+export type Inbox = {
+  id: string;
+  path: string;
+  message: string;
+  plan: boolean;
+  setup: string | null;
+  check: string | null;
+  mode: "approve" | "automatic" | null;
+  /** The newest request waiting: another one may have come behind this one. */
+  newest: string;
+};
 
 export type ThemeSetting = "system" | "light" | "dark";
 export type LogLevel = "DEBUG" | "INFO" | "WARNING" | "ERROR";

@@ -35,7 +35,8 @@ export function Stop(props: {
   );
 }
 
-export function Home() {
+/** request: the oldest task request from the command line, looked for by the app. */
+export function Home({ request }: { request: Inbox | null }) {
   const { lost } = useLive(null);
   const [home, setHome] = useState<HomeData | null>(null);
   const [agents, setAgents] = useState<Agents | null>(null);
@@ -77,12 +78,10 @@ export function Home() {
       setRepo(await post<Opened>("repo/open", { path: request.path }));
       setPrefill(request);
     });
-  const look = async () => {
-    if (busy.current) return;
+  const receive = async (request: Inbox) => {
+    if (busy.current || seen.current.has(request.id)) return;
     busy.current = true;
     try {
-      const request = await get<Inbox | null>("inbox");
-      if (!request || seen.current.has(request.id)) return;
       const typing = shown.current.repo ? typed.current.message : typed.current.path;
       if (typing) {
         seen.current.add(request.id);
@@ -90,21 +89,13 @@ export function Home() {
       } else {
         await use(request);
       }
-    } catch {
-      // Not answering now: the next look tries again.
     } finally {
       busy.current = false;
     }
   };
   useEffect(() => {
-    void look();
-    const timer = window.setInterval(() => void look(), 2000);
-    window.addEventListener("focus", look);
-    return () => {
-      window.clearInterval(timer);
-      window.removeEventListener("focus", look);
-    };
-  }, []);
+    if (request) void receive(request);
+  }, [request?.id]);
   const pick = () =>
     opening.run(async () => {
       const { path: chosen } = await post<{ path: string | null }>("pick");
@@ -176,6 +167,7 @@ export function Home() {
         )}
         {repo ? (
           <Begin
+            key={repo.path}
             repo={repo}
             prefill={prefill}
             onTyped={(has) => (typed.current.message = has)}
@@ -570,15 +562,27 @@ function Begin(props: {
   const [editing, setEditing] = useState(!repo.confirmed);
   const [message, setMessage] = useState("");
   const [asPlan, setAsPlan] = useState(true);
+  const [auto, setAuto] = useState(false);
   const plan = usePasted(message);
   const { busy, error, run } = useAction();
 
-  // A task from the command line fills in the form, also when this repo was open already.
+  // A task from the command line fills in the form, also when this repo was open already. Its
+  // commands replace the guesses or the confirmed ones, and still wait for Use these.
   useEffect(() => {
     if (!prefill) return;
     setMessage(prefill.message);
     setAsPlan(prefill.plan);
+    setAuto(prefill.mode === "automatic");
+    const wanted = { setup: prefill.setup ?? setup, check: prefill.check ?? check };
+    setSetup(wanted.setup);
+    setCheck(wanted.check);
+    if (!repo.confirmed || wanted.setup !== repo.setup || wanted.check !== repo.check)
+      setEditing(true);
   }, [prefill?.id]);
+  const given = {
+    setup: prefill?.setup != null && prefill.setup === setup,
+    check: prefill?.check != null && prefill.check === check,
+  };
   useEffect(() => {
     props.onTyped(message.trim() !== "" || setup !== repo.setup || check !== repo.check);
   }, [message, setup, check, repo.setup, repo.check]);
@@ -597,6 +601,7 @@ function Begin(props: {
         path: repo.path,
         message,
         plan: plan !== null && asPlan,
+        auto,
       });
       if (prefill) props.onFinished(prefill.id);
       location.hash = `/task/${id}`;
@@ -636,6 +641,8 @@ function Begin(props: {
             {prefill && (
               <p className="note you" role="status">
                 A task arrived from the command line. Confirm these commands first; nothing has run.
+                {(prefill.setup !== null || prefill.check !== null) &&
+                  " The command line filled them in; check them before you press Use these."}
               </p>
             )}
             <p className="dim measure">
@@ -646,6 +653,7 @@ function Begin(props: {
               path={repo.path}
               setup={setup}
               check={check}
+              given={given}
               onSetup={setSetup}
               onCheck={setCheck}
             />
@@ -702,6 +710,17 @@ function Begin(props: {
               <p className="note you" role="status">
                 <b>Nothing has run.</b> <code>stepwise new</code> only filled this in. Read{" "}
                 {prefill.plan ? "the plan" : "it"}, change it if you like, then press {label}.
+                {prefill.mode && (
+                  <>
+                    {" "}
+                    It starts in{" "}
+                    <b>{auto ? "Automatic" : "Approve each step"}</b>
+                    {auto && ": new code is accepted without asking; commands still ask"}.{" "}
+                    <button type="button" className="link" onClick={() => setAuto(!auto)}>
+                      {auto ? "Approve each step instead" : "Automatic instead"}
+                    </button>
+                  </>
+                )}
               </p>
             )}
             <Missing path={repo.path} setup={repo.setup} check={repo.check} />
@@ -827,10 +846,14 @@ function Missing(props: { path: string; setup: string; check: string }) {
   );
 }
 
+/** Says that a field holds what the command line gave. */
+const FromCli = () => <span className="small dim"> From the command line</span>;
+
 export function CommandFields(props: {
   path: string;
   setup: string;
   check: string;
+  given?: { setup: boolean; check: boolean };
   onSetup: (text: string) => void;
   onCheck: (text: string) => void;
 }) {
@@ -839,6 +862,7 @@ export function CommandFields(props: {
       <label>
         <span>
           <b>Set up</b>, once per task
+          {props.given?.setup && <FromCli />}
         </span>
         <input
           className="mono"
@@ -852,6 +876,7 @@ export function CommandFields(props: {
         <label>
           <span>
             <b>Build and test</b>, after each step
+            {props.given?.check && <FromCli />}
           </span>
           <input
             className="mono"

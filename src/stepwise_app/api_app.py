@@ -195,14 +195,26 @@ async def update_look(it: It) -> dict[str, Any]:
 
 @router.get("/inbox")
 async def inbox_look(it: It) -> dict[str, Any] | None:
-    """The oldest task request from the command line, or null. It only fills in the form."""
+    """The oldest task request from the command line, or null. It only fills in the form: the
+    task, and the commands and mode when the request says them (null when it does not), and the
+    id of the newest request waiting, so that the window knows when another one came."""
     found = await asyncio.to_thread(inbox.peek, it.home)
     if found is None:
         return None
+    ids = await asyncio.to_thread(inbox.waiting, it.home)
     if found.id not in it.announced:
         it.announced.add(found.id)
         log.info("task request received for %s", found.path.encode("unicode_escape").decode())
-    return {"id": found.id, "path": found.path, "message": found.message, "plan": found.plan}
+    return {
+        "id": found.id,
+        "path": found.path,
+        "message": found.message,
+        "plan": found.plan,
+        "setup": found.setup,
+        "check": found.check,
+        "mode": found.mode,
+        "newest": ids[-1] if ids else found.id,
+    }
 
 
 @router.post("/inbox/{id}/done")

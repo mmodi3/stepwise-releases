@@ -89,7 +89,7 @@ def fake_kit(centre: Centre) -> Any:
 def mac(monkeypatch: pytest.MonkeyPatch) -> Centre:
     centre = Centre()
     monkeypatch.setattr(chrome.sys, "platform", "darwin")
-    monkeypatch.setattr(chrome, "_modules", lambda: (fake_kit(centre), SimpleNamespace()))
+    monkeypatch.setattr(chrome, "modules", lambda: (fake_kit(centre), SimpleNamespace()))
     return centre
 
 
@@ -144,7 +144,7 @@ def test_without_appkit_nothing_is_asked(
     def missing() -> tuple[Any, Any]:
         raise ImportError("No module named 'AppKit'")
 
-    monkeypatch.setattr(chrome, "_modules", missing)
+    monkeypatch.setattr(chrome, "modules", missing)
     with caplog.at_level(logging.INFO, logger="stepwise_app.chrome"):
         assert not chrome.unify(SimpleNamespace(native=Window()), now)
         assert not chrome.unify(SimpleNamespace(native=None), now)
@@ -162,3 +162,112 @@ def test_without_appkit_nothing_is_asked(
 )
 def test_the_page_is_told(given: str, wanted: str) -> None:
     assert chrome.with_chrome(given) == wanted
+
+
+# Bringing the window forward (stepwise_app.window.activate), with the same pretend AppKit.
+
+
+class Front:
+    """A pretend NSApplication and NSWindow, saying what was asked of them, in order."""
+
+    def __init__(self, minimized: bool) -> None:
+        self.asked: list[str] = []
+        self.minimized = minimized
+
+    # NSApplication
+    def unhide_(self, _sender: object) -> None:
+        self.asked.append("unhide")
+
+    def activateIgnoringOtherApps_(self, value: bool) -> None:
+        self.asked.append(f"activate {value}")
+
+    # NSWindow
+    def isMiniaturized(self) -> bool:
+        return self.minimized
+
+    def deminiaturize_(self, _sender: object) -> None:
+        self.asked.append("restore")
+        self.minimized = False
+
+    def makeKeyAndOrderFront_(self, _sender: object) -> None:
+        self.asked.append("key and front")
+
+
+def front_kit(front: Front) -> Any:
+    return SimpleNamespace(NSApplication=SimpleNamespace(sharedApplication=lambda: front))
+
+
+@pytest.mark.parametrize("minimized", [True, False])
+def test_the_window_is_brought_forward_on_the_main_thread(
+    monkeypatch: pytest.MonkeyPatch, minimized: bool
+) -> None:
+    from stepwise_app import window
+
+    front = Front(minimized)
+    later: list[Callable[[], None]] = []
+    helper = SimpleNamespace(callAfter=later.append)
+    monkeypatch.setattr(chrome, "modules", lambda: (front_kit(front), helper))
+    assert window.activate(SimpleNamespace(native=front))
+    assert front.asked == []  # nothing until the main thread runs it
+    [work] = later
+    work()
+    restored = ["restore"] if minimized else []
+    assert front.asked == ["unhide", *restored, "key and front", "activate True"]
+
+
+def test_on_a_mac_bring_forward_uses_appkit(monkeypatch: pytest.MonkeyPatch) -> None:
+    from stepwise_app import window
+
+    front = Front(False)
+    monkeypatch.setattr(window.sys, "platform", "darwin")
+    monkeypatch.setattr(
+        chrome, "modules", lambda: (front_kit(front), SimpleNamespace(callAfter=now))
+    )
+    pywebview = SimpleNamespace(native=front, restore=lambda: front.asked.append("pywebview"))
+    window._bring_forward(pywebview)  # pyright: ignore[reportPrivateUsage]
+    assert front.asked == ["unhide", "key and front", "activate True"]
+
+
+def test_a_refusal_to_come_forward_is_logged_and_the_rest_tried(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from stepwise_app import window
+
+    front = Front(False)
+
+    def no(_sender: object) -> None:
+        raise RuntimeError("not now")
+
+    front.makeKeyAndOrderFront_ = no  # pyright: ignore[reportAttributeAccessIssue]
+    monkeypatch.setattr(chrome, "modules", lambda: (front_kit(front), SimpleNamespace()))
+    with caplog.at_level(logging.INFO, logger="stepwise_app.window"):
+        assert window.activate(SimpleNamespace(native=front), now)
+    assert "could not bring the window forward (order front): not now" in caplog.text
+    assert front.asked == ["unhide", "activate True"]
+
+
+def test_without_appkit_or_a_window_nothing_is_asked(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from stepwise_app import window
+
+    def missing() -> tuple[Any, Any]:
+        raise ImportError("No module named 'AppKit'")
+
+    monkeypatch.setattr(chrome, "modules", missing)
+    with caplog.at_level(logging.INFO, logger="stepwise_app.window"):
+        assert not window.activate(SimpleNamespace(native=Front(False)), now)
+        assert not window.activate(SimpleNamespace(native=None), now)
+    assert "No module named 'AppKit'" in caplog.text
+    assert "the window is not made yet" in caplog.text
+
+
+def test_off_a_mac_pywebview_restores_and_shows(monkeypatch: pytest.MonkeyPatch) -> None:
+    from stepwise_app import window
+
+    asked: list[str] = []
+    monkeypatch.setattr(window.sys, "platform", "win32")
+    window._bring_forward(  # pyright: ignore[reportPrivateUsage]
+        SimpleNamespace(restore=lambda: asked.append("restore"), show=lambda: asked.append("show"))
+    )
+    assert asked == ["restore", "show"]

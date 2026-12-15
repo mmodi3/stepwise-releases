@@ -1,6 +1,7 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Home } from "./Home";
+import { useInbox } from "./inbox";
 import { SETTINGS, leaveSettings, openSettings } from "./nav";
 import { SettingsView } from "./Settings";
 import { TaskView } from "./TaskView";
@@ -14,6 +15,8 @@ function taskInAddress(): string | null {
 function App() {
   const [task, setTask] = useState(taskInAddress);
   const [settings, setSettings] = useState(location.hash === SETTINGS);
+  // Looked for on every screen: a task from the command line brings the person to Home.
+  const request = useInbox();
   useEffect(() => {
     const follow = () => {
       setTask(taskInAddress());
@@ -34,7 +37,7 @@ function App() {
     };
   }, []);
   if (settings) return <SettingsView />;
-  return task ? <TaskView key={task} id={task} /> : <Home />;
+  return task ? <TaskView key={task} id={task} /> : <Home request={request} />;
 }
 
 // The window, not a web page: no context menu outside text, controls never drag the window,

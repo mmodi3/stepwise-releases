@@ -49,6 +49,8 @@ async def task_new(it: It, body: TaskBody) -> dict[str, str]:
     plan = read_plan(body.message) if body.plan else None
     work = it.add(it.make(new_task(it.home, info, repo, body.message, plan)))
     work.save("new", message=body.message, base=info.head)
+    if body.auto:
+        work.set_auto(True)
     work.kick()
     return {"id": work.task.id}
 

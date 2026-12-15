@@ -21,7 +21,8 @@ LIGHTS_GAP = 20
 """From the start of one traffic light to the start of the next."""
 
 
-def _modules() -> tuple[Any, Any]:
+def modules() -> tuple[Any, Any]:
+    """AppKit and PyObjC's AppHelper, there only on a Mac."""
     return importlib.import_module("AppKit"), importlib.import_module("PyObjCTools.AppHelper")
 
 
@@ -61,7 +62,7 @@ def unify(window: Any, later: Callable[[Callable[[], None]], None] | None = None
         log.info("the title bar is left as it is: the window is not made yet")
         return False
     try:
-        kit, helper = _modules()
+        kit, helper = modules()
     except Exception as error:
         log.info("the title bar is left as it is: %s", error)
         return False

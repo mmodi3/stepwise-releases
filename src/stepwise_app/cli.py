@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import io
+import json
 import logging
 import math
 import signal
@@ -14,7 +15,7 @@ from contextlib import aclosing
 from pathlib import Path
 from typing import Any
 
-from stepwise_app import __version__, inbox, logs, skills
+from stepwise_app import __version__, inbox, logs, skills, status
 from stepwise_app.agent import AgentError, Run, Task
 from stepwise_app.claude import ClaudeCode, Tuning
 from stepwise_app.events import Ended, ErrorLine, Event, Message, Other, Result, Started
@@ -65,11 +66,59 @@ def _parse(argv: Sequence[str] | None) -> argparse.Namespace:
     new = commands.add_parser(
         "new",
         help="send a task to Stepwise to check and start (nothing runs until you press Start)",
+        description="Fill in Stepwise's start screen and bring its window forward. Everything "
+        "given here is only filled in: the person confirms the commands and presses the button "
+        "before anything runs.",
     )
-    new.add_argument("--repo", type=_folder, required=True, metavar="DIR")
+    new.add_argument("--repo", type=_folder, required=True, metavar="DIR", help="the repo's folder")
     new.add_argument("--plan", action="store_true", help="the task is a step-by-step plan")
     new.add_argument("--file", type=Path, metavar="PATH", help="read the task from a file")
+    setup = new.add_mutually_exclusive_group()
+    setup.add_argument(
+        "--setup", metavar="CMD", help="the repo's set up command, run once per task"
+    )
+    setup.add_argument(
+        "--no-setup", dest="setup", action="store_const", const="", help="the repo needs no set up"
+    )
+    check = new.add_mutually_exclusive_group()
+    check.add_argument(
+        "--check", metavar="CMD", help="the repo's build and test command, run after each step"
+    )
+    check.add_argument(
+        "--no-check",
+        dest="check",
+        action="store_const",
+        const="",
+        help="no build and test: steps are saved but not checked",
+    )
+    new.add_argument(
+        "--mode",
+        choices=inbox.MODES,
+        help="approve each step (the usual), or automatic: new code is accepted without asking "
+        "(commands still ask)",
+    )
+    new.add_argument(
+        "--json", action="store_true", help="print what was sent as JSON, for an agent to read"
+    )
     new.add_argument("task", nargs="?", metavar="TASK", help="the task, or - to read it from stdin")
+    look = commands.add_parser(
+        "status",
+        help="where a task stands (only reads; works with or without the app open)",
+        description="Where a task stands: what needs the person now and why, its steps, its "
+        "decisions, and whether it was applied. Only reads: nothing is accepted, answered or "
+        "changed. Without --task or --repo, the task changed last.",
+    )
+    which = look.add_mutually_exclusive_group()
+    which.add_argument("--task", metavar="ID", help="this task (or the only one its id begins)")
+    which.add_argument("--repo", type=_folder, metavar="DIR", help="the newest task for this repo")
+    look.add_argument("--json", action="store_true", help="print it as JSON, for an agent to read")
+    listed = commands.add_parser(
+        "tasks",
+        help="list the tasks, newest first (only reads)",
+        description="The tasks, changed last first. Only reads.",
+    )
+    listed.add_argument("--repo", type=_folder, metavar="DIR", help="only this repo's tasks")
+    listed.add_argument("--json", action="store_true", help="print them as JSON")
     skill = commands.add_parser(
         "install-skill", help="teach Claude Code and Kiro to hand a plan to Stepwise"
     )
@@ -97,7 +146,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "install-skill":
         return _install_skill(args)
     if args.command == "new":
-        return _new(args.repo, args.task, args.file, args.plan)
+        return _new(args)
+    if args.command in ("status", "tasks"):
+        return _look(args)
     task = Task(args.repo, args.task, args.time_limit)
     chat = args.chat if args.command == "resume" else None
     settings = Settings(home())
@@ -130,6 +181,24 @@ def _install_skill(args: argparse.Namespace) -> int:
     return failed
 
 
+def _look(args: argparse.Namespace) -> int:
+    """status and tasks: read the data folder, change nothing."""
+    found = status.load(home())
+    if args.command == "tasks":
+        rows = status.listing(found, args.repo)
+        print(json.dumps(rows, ensure_ascii=False) if args.json else status.list_words(rows))
+        return 0
+    try:
+        task, updated = status.choose(found, args.task, args.repo)
+    except status.NotFound as error:
+        print(f"stepwise-app: {error}", file=sys.stderr)
+        return 1
+    shown = status.report(task, updated)
+    text = json.dumps(shown, ensure_ascii=False) if args.json else status.words(shown)
+    print(text.translate(_CONTROLS))
+    return 0
+
+
 _BIGGEST = 400_000
 """Bytes of a task that are read before it is called too long."""
 
@@ -145,32 +214,84 @@ def _text(task: str | None, file: Path | None) -> str:
     return task
 
 
-def _new(repo: Path, task: str | None, file: Path | None, plan: bool) -> int:
+_SAID = {"setup": "set up", "check": "build and test", "mode": "mode"}
+
+
+def _filled(request: inbox.Request) -> str:
+    """What was filled in besides the task, in one line, or nothing."""
+    parts = [f"{_SAID[name]}: {value or 'nothing'}" for name, value in request.prefilled().items()]
+    return f"Filled in {'; '.join(parts)}. You still confirm them." if parts else ""
+
+
+def _new(args: argparse.Namespace) -> int:
     """Leaves the task in Stepwise's inbox and makes sure Stepwise is there to show it."""
+    file: Path | None = args.file
     try:
         try:
-            text = _text(task, file)
+            text = _text(args.task, file)
         except (OSError, UnicodeDecodeError) as error:
             raise inbox.Refusal(f"Could not read the task from {file}: {error}") from error
         inbox.check_message(text)
+        setup = None if args.setup is None else inbox.check_command(args.setup, "set up")
+        check = None if args.check is None else inbox.check_command(args.check, "build and test")
     except inbox.Refusal as error:
         print(f"stepwise-app: {error}", file=sys.stderr)
         return 2
     try:
-        inbox.write(home(), repo, text, plan)
+        id = inbox.write(
+            home(), args.repo, text, args.plan, setup=setup, check=check, mode=args.mode
+        )
     except inbox.Refusal as error:
         print(f"stepwise-app: {error}", file=sys.stderr)
         return 1
+    request = inbox.Request(
+        id, str(Path(args.repo).resolve()), text, args.plan, setup, check, args.mode
+    )
     if is_open():
-        print("Sent to Stepwise. Check it and press Start.")
+        _forward()
+        _said(args.json, request, "sent", "Sent to Stepwise. Check it and press Start.")
         return 0
     try:
         start_app()
     except OSError as error:
         print(f"stepwise-app: could not start Stepwise: {error}", file=sys.stderr)
         return 1
-    print("Starting Stepwise with your task. Check it and press Start.")
+    _said(
+        args.json,
+        request,
+        "started",
+        "Starting Stepwise with your task. Check it and press Start.",
+    )
     return 0
+
+
+def _said(as_json: bool, request: inbox.Request, app: str, line: str) -> None:
+    if as_json:
+        found = {
+            "id": request.id,
+            "repo": request.path,
+            "plan": request.plan,
+            "prefilled": request.prefilled(),
+            "app": app,
+        }
+        print(json.dumps(found, ensure_ascii=False))
+        return
+    print(line)
+    if more := _filled(request):
+        print(more.translate(_CONTROLS))
+
+
+def _forward() -> None:
+    """On a Mac, asks macOS to bring the open app forward. The window asks too, but macOS lets
+    the app in front (the terminal this runs in) hand over the front more readily than it lets
+    an app in the back take it. Opening an app that is already open only brings it forward."""
+    command = app_command()
+    if sys.platform != "darwin" or command[0] != "open":
+        return
+    try:
+        start_app()
+    except OSError as error:
+        log.info("could not ask macOS to bring Stepwise forward: %s", error)
 
 
 def is_open() -> bool:

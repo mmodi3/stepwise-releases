@@ -860,3 +860,74 @@ def test_a_task_does_not_replace_what_is_being_typed(
     expect(page.get_by_label("What do you want to change?")).to_have_value("From the agent again")
     expect(page.get_by_role("heading", name="A task arrived from the command line")).to_be_visible()
     expect(page.get_by_role("status")).to_contain_text("Nothing has run.")
+
+
+def test_commands_from_the_command_line_still_need_use_these(
+    page: Page, repo: Path, tmp_path: Path
+) -> None:
+    inbox.write(
+        tmp_path / "home",
+        repo,
+        "Change the greeting to hello",
+        False,
+        setup="",
+        check=CHECK,
+        mode="automatic",
+    )
+    check = page.get_by_label("Build and test")
+    expect(check).to_have_value(CHECK)  # not the guess, python -m pytest
+    expect(page.get_by_label("Set up")).to_have_value("")
+    expect(page.get_by_text("From the command line", exact=True)).to_have_count(2)
+    expect(page.get_by_role("status")).to_contain_text("The command line filled them in")
+    shot(page, "commands-from-the-command-line")
+    page.wait_for_timeout(2_500)  # a look or two later, it still waits for the person
+    expect(page.get_by_role("button", name="Use these")).to_be_visible()
+    expect(page.get_by_label("What do you want to change?")).to_have_count(0)
+    check.fill(CHECK + " ")
+    expect(page.get_by_text("From the command line", exact=True)).to_have_count(1)  # now yours
+    check.fill(CHECK)
+    page.get_by_role("button", name="Use these").click()
+    note = page.get_by_role("status")
+    expect(note).to_contain_text("It starts in Automatic")
+    page.get_by_role("button", name="Plan it").click()
+    expect(box(page, "goal")).to_be_visible()
+    group = page.get_by_role("group", name="How code is accepted")
+    expect(group.get_by_role("button", name="Automatic")).to_have_attribute("aria-pressed", "true")
+
+
+def test_commands_that_differ_from_the_confirmed_ones_are_asked_again(
+    page: Page, repo: Path, tmp_path: Path
+) -> None:
+    open_repo(page, repo)
+    page.get_by_label("Build and test").fill(CHECK)
+    page.get_by_role("button", name="Use these").click()
+    expect(page.get_by_label("What do you want to change?")).to_be_visible()
+    page.get_by_role("button", name="Other repo").click()
+    inbox.write(tmp_path / "home", repo, "Same commands", False, check=CHECK, mode="approve")
+    # The same commands as confirmed: straight to the task, and the mode is said.
+    expect(page.get_by_label("What do you want to change?")).to_have_value("Same commands")
+    expect(page.get_by_role("status")).to_contain_text("It starts in Approve each step")
+    page.get_by_role("button", name="Discard it").click()
+    inbox.write(tmp_path / "home", repo, "Other commands", False, check="make test")
+    expect(page.get_by_label("Build and test")).to_have_value("make test")
+    expect(page.get_by_role("button", name="Use these")).to_be_visible()
+
+
+def test_a_request_brings_the_person_home_from_anywhere(
+    page: Page, repo: Path, tmp_path: Path
+) -> None:
+    begin(page, repo, "Change the greeting to hello and add a shout")
+    expect(box(page, "goal")).to_be_visible()
+    inbox.write(tmp_path / "home", repo, "From the agent, while a task was open", False)
+    words = page.get_by_label("What do you want to change?")
+    expect(words).to_have_value("From the agent, while a task was open")
+    expect(page.get_by_role("status")).to_contain_text("Nothing has run.")
+    assert len(waiting(tmp_path)) == 1
+
+    page.keyboard.press("ControlOrMeta+,")
+    expect(page.get_by_role("heading", name="Settings")).to_be_visible()
+    inbox.write(tmp_path / "home", repo, "From the agent, while Settings was open", False)
+    # Home shows the oldest that waits, which is the first one, still there.
+    expect(words).to_have_value("From the agent, while a task was open")
+    page.get_by_role("button", name="Discard it").click()
+    expect(words).to_have_value("From the agent, while Settings was open")

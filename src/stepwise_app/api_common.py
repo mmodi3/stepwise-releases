@@ -51,6 +51,8 @@ class TaskBody(FolderBody):
     message: Words
     plan: bool = False
     """The message is a full plan."""
+    auto: bool = False
+    """Start in Automatic: new code is accepted without asking. Commands still ask."""
 
 
 class TextBody(BaseModel):

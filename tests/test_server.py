@@ -155,6 +155,12 @@ def test_a_task_through_the_window(tmp_path: Path, repo: Path) -> None:
         assert (await post("tasks/none/start")).status_code == 409
         assert (await web.get("/api/home")).json()["tasks"][0]["id"] == id
         assert (await web.get("/api/agent")).json()["problem"] == ""
+        assert not work.task.auto
+
+        # The mode a request from the command line asked for is set as the task starts.
+        auto = (await post("tasks", path=str(repo), message="ask me", auto=True)).json()["id"]
+        assert it.work(auto).task.auto
+        assert ("auto", {"auto": True}) in it.store.events(auto)
 
     play(tmp_path / "home", scene)
 
@@ -449,6 +455,10 @@ def test_the_inbox(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
                 "path": where,
                 "message": "Secret words of the task",
                 "plan": True,
+                "setup": None,
+                "check": None,
+                "mode": None,
+                "newest": second,
             }
         assert caplog.text.count(f"task request received for {where}") == 1
         assert "Secret words" not in caplog.text
@@ -458,6 +468,15 @@ def test_the_inbox(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
         again = await web.post(f"/api/inbox/{first}/done", headers=auth(it))
         assert again.status_code == 409
         assert (await web.get("/api/inbox", headers=auth(it))).json()["id"] == second
+
+        third = inbox.write(
+            it.home, tmp_path, "with commands", False, setup="", check="make test", mode="approve"
+        )
+        await web.post(f"/api/inbox/{second}/done", headers=auth(it))
+        found = (await web.get("/api/inbox", headers=auth(it))).json()
+        assert found["id"] == third
+        assert (found["setup"], found["check"], found["mode"]) == ("", "make test", "approve")
+        second = third
 
         outside = tmp_path / "x.json"
         outside.write_text("{}")

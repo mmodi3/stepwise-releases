@@ -1,7 +1,10 @@
 """Task requests from the command line, waiting in a folder until the window picks them up.
 
 Any program on this computer may leave a request here, and a request only fills in the window's
-form: nothing starts until the person presses the button there.
+form: nothing starts until the person presses the button there. Besides the task, a request may say
+the repo's commands and the mode to start in; they are filled in too, for the person to confirm.
+
+Version 1 files have only the task; version 2 adds setup, check and mode (each null when not said).
 """
 
 import json
@@ -13,7 +16,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
@@ -27,6 +30,11 @@ _STAMP = "%Y%m%dT%H%M%S%fZ"
 _ID = re.compile(r"\d{8}T\d{12}Z-[0-9a-f]{32}")
 _BYTES = 400_000
 """More than any message of 50,000 letters can need."""
+VERSION = 2
+_KNOWN = (1, 2)
+
+type Mode = Literal["approve", "automatic"]
+MODES: tuple[Mode, ...] = ("approve", "automatic")
 
 
 class Refusal(Exception):
@@ -39,6 +47,17 @@ class Request:
     path: str
     message: str
     plan: bool
+    setup: str | None = None
+    """The repo's set up command, "" for none; None when the request does not say."""
+    check: str | None = None
+    """The repo's build and test command, as setup."""
+    mode: Mode | None = None
+    """How the task's code is accepted once the person starts it; None when not said."""
+
+    def prefilled(self) -> dict[str, str]:
+        """What the request fills in besides the task."""
+        said = {"setup": self.setup, "check": self.check, "mode": self.mode}
+        return {name: value for name, value in said.items() if value is not None}
 
 
 def folder(home: Path) -> Path:
@@ -78,12 +97,35 @@ def check_message(text: str) -> str:
         raise Refusal("The task is too long (50,000 letters at most).") from None
 
 
+@cache
+def _command() -> TypeAdapter[str]:
+    from stepwise_app.api_common import CommandLine  # the rule the window's form follows
+
+    return TypeAdapter(CommandLine)
+
+
+def check_command(text: str, what: str) -> str:
+    """A command as it will be kept, or a Refusal: one line of 2,000 letters at most."""
+    try:
+        return _command().validate_python(text)
+    except ValidationError:
+        if len(text.strip()) > 2000:
+            raise Refusal(f"The {what} command is too long (2,000 letters at most).") from None
+        raise Refusal(f"The {what} command must be one line, without control characters.") from None
+
+
 class _File(BaseModel):
     version: int
     path: str
     message: str
     plan: bool
     made: str
+    setup: str | None = None
+    check: str | None = None
+    mode: Mode | None = None
+
+    def prefills(self) -> bool:
+        return (self.setup, self.check, self.mode) != (None, None, None)
 
 
 def _names(home: Path) -> list[str]:
@@ -120,13 +162,25 @@ def waiting(home: Path, now: float | None = None) -> list[str]:
 
 
 def write(
-    home: Path, path: str | Path, message: str, plan: bool, now: datetime | None = None
+    home: Path,
+    path: str | Path,
+    message: str,
+    plan: bool,
+    now: datetime | None = None,
+    *,
+    setup: str | None = None,
+    check: str | None = None,
+    mode: Mode | None = None,
 ) -> str:
     """Leave a request, all at once, and say its id. Raises Refusal."""
     root = Path(path)
     if not root.is_dir():
         raise Refusal(f"{str(path)!r} is not a folder.")
     text = check_message(message)
+    setup = None if setup is None else check_command(setup, "set up")
+    check = None if check is None else check_command(check, "build and test")
+    if mode is not None and mode not in MODES:
+        raise Refusal(f"The mode must be one of {', '.join(MODES)}.")
     moment = now or datetime.now(UTC)
     if len(waiting(home, moment.timestamp())) >= MAX_WAITING:
         raise Refusal(
@@ -135,11 +189,14 @@ def write(
         )
     id = f"{moment.strftime(_STAMP)}-{uuid.uuid4().hex}"
     body: dict[str, Any] = {
-        "version": 1,
+        "version": VERSION,
         "path": str(root.resolve()),
         "message": text,
         "plan": bool(plan),
         "made": moment.isoformat(),
+        "setup": setup,
+        "check": check,
+        "mode": mode,
     }
     box = folder(home)
     box.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -165,15 +222,22 @@ def _read(home: Path, id: str) -> Request | None:
         raw: Any = json.loads(place.read_text("utf-8"))
         found = _File.model_validate(raw)
         text = check_message(found.message)
+        setup = None if found.setup is None else check_command(found.setup, "set up")
+        check = None if found.check is None else check_command(found.check, "build and test")
     except FileNotFoundError:
         return None  # taken by the window, between the listing and now
     except (OSError, ValueError, ValidationError, Refusal) as error:
         _drop(home, id, f"cannot be read ({type(error).__name__})")
         return None
-    if found.version != 1 or not Path(found.path).is_absolute() or len(found.path) > 1000:
+    if (
+        found.version not in _KNOWN
+        or not Path(found.path).is_absolute()
+        or len(found.path) > 1000
+        or (found.version == 1 and found.prefills())
+    ):
         _drop(home, id, "is not of a version or shape that is known")
         return None
-    return Request(id, found.path, text, found.plan)
+    return Request(id, found.path, text, found.plan, setup, check, found.mode)
 
 
 def peek(home: Path, now: float | None = None) -> Request | None:

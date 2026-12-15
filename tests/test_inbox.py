@@ -7,6 +7,7 @@ import sys
 import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -43,11 +44,14 @@ def test_write_then_peek_then_take(tmp_path: Path) -> None:
     assert files(folder) == [f"{id}.json"]  # no half-written file is left
     saved = json.loads((folder / "inbox" / f"{id}.json").read_text())
     assert saved == {
-        "version": 1,
+        "version": 2,
         "path": str(tmp_path.resolve()),
         "message": "Add a retry",
         "plan": True,
         "made": NOW.isoformat(),
+        "setup": None,
+        "check": None,
+        "mode": None,
     }
     now = NOW.timestamp()
     found = inbox.peek(folder, now)
@@ -67,6 +71,70 @@ def test_the_oldest_comes_first(tmp_path: Path) -> None:
     inbox.remove(folder, first)
     found = inbox.peek(folder, NOW.timestamp())
     assert found is not None and found.id == second
+
+
+def test_commands_and_mode_are_kept(tmp_path: Path) -> None:
+    folder = tmp_path / "home"
+    id = inbox.write(
+        folder,
+        tmp_path,
+        "Add a retry",
+        True,
+        NOW,
+        setup="  brazil-build ",
+        check="brazil-build release && npm test",
+        mode="automatic",
+    )
+    saved = json.loads((folder / "inbox" / f"{id}.json").read_text())
+    assert saved["version"] == 2
+    assert (saved["setup"], saved["check"], saved["mode"]) == (
+        "brazil-build",
+        "brazil-build release && npm test",
+        "automatic",
+    )
+    found = inbox.peek(folder, NOW.timestamp())
+    assert found is not None
+    assert found.prefilled() == {
+        "setup": "brazil-build",
+        "check": "brazil-build release && npm test",
+        "mode": "automatic",
+    }
+
+
+def test_no_command_is_not_a_command_left_out(tmp_path: Path) -> None:
+    folder = tmp_path / "home"
+    inbox.write(folder, tmp_path, "x", False, NOW, setup="")
+    found = inbox.peek(folder, NOW.timestamp())
+    assert found is not None and found.setup == "" and found.check is None
+    assert found.prefilled() == {"setup": ""}
+
+
+def test_a_version_1_file_is_still_read(tmp_path: Path) -> None:
+    folder = tmp_path / "home"
+    id = made(NOW)
+    plant(folder, id, good(tmp_path, "from 0.5.0"))
+    found = inbox.peek(folder, NOW.timestamp())
+    assert found == inbox.Request(id, str(tmp_path), "from 0.5.0", False)
+    assert found is not None
+    assert (found.setup, found.check, found.mode) == (None, None, None)
+
+
+@pytest.mark.parametrize(
+    ("given", "why"),
+    [
+        ({"check": "npm ci\nnpm test"}, "one line"),
+        ({"setup": "a\x00b"}, "one line"),
+        ({"check": "\x1b[31m"}, "one line"),
+        ({"check": "x" * 2001}, "too long"),
+        ({"mode": "fast"}, "mode must be"),
+    ],
+)
+def test_bad_commands_and_modes_are_refused(
+    tmp_path: Path, given: dict[str, Any], why: str
+) -> None:
+    with pytest.raises(inbox.Refusal, match=why):
+        inbox.write(tmp_path / "home", tmp_path, "x", False, NOW, **given)
+    assert not (tmp_path / "home" / "inbox").exists()
 
 
 def test_unicode_survives(tmp_path: Path) -> None:
@@ -133,7 +201,11 @@ def test_old_requests_do_not_count_against_the_limit(tmp_path: Path) -> None:
         "not json {",
         "[]",
         '{"version": 1}',
-        {"version": 2, "path": "/x", "message": "m", "plan": False, "made": "n"},
+        {"version": 3, "path": "/x", "message": "m", "plan": False, "made": "n"},
+        {"version": 1, "path": "/x", "message": "m", "plan": False, "made": "n", "check": "x"},
+        {"version": 2, "path": "/x", "message": "m", "plan": False, "made": "n", "check": "a\nb"},
+        {"version": 2, "path": "/x", "message": "m", "plan": False, "made": "n", "mode": "fast"},
+        {"version": 2, "path": "/x", "message": "m", "plan": False, "made": "n", "setup": 3},
         {"version": 1, "path": "relative/dir", "message": "m", "plan": False, "made": "n"},
         {"version": 1, "path": "/x", "message": "  ", "plan": False, "made": "n"},
         {"version": 1, "path": "/x", "message": "m" * 50_001, "plan": False, "made": "n"},
@@ -355,6 +427,102 @@ def test_a_failed_start_keeps_the_request(
     assert cli.main(["new", "--repo", str(tmp_path), "x"]) == 1
     assert "could not start Stepwise" in capsys.readouterr().err
     assert len(waiting()) == 1
+
+
+def test_new_fills_in_the_commands_and_mode(
+    tmp_path: Path, launched: Launched, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = ["new", "--repo", str(tmp_path), "--plan", "--file", str(tmp_path / "plan.md")]
+    (tmp_path / "plan.md").write_text("# Plan\n\n1. One\n", "utf-8")
+    flags = ["--setup", "brazil-build", "--check", "brazil-build release && npm test"]
+    assert cli.main([*args, *flags, "--mode", "automatic"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out == [
+        "Starting Stepwise with your task. Check it and press Start.",
+        "Filled in set up: brazil-build; build and test: brazil-build release && npm test; "
+        "mode: automatic. You still confirm them.",
+    ]
+    [request] = waiting()
+    assert (request.setup, request.check, request.mode) == (
+        "brazil-build",
+        "brazil-build release && npm test",
+        "automatic",
+    )
+
+
+def test_new_says_none_with_no_setup_and_no_check(tmp_path: Path, launched: Launched) -> None:
+    assert cli.main(["new", "--repo", str(tmp_path), "--no-setup", "--no-check", "x"]) == 0
+    [request] = waiting()
+    assert (request.setup, request.check, request.mode) == ("", "", None)
+
+
+def test_new_json(tmp_path: Path, launched: Launched, capsys: pytest.CaptureFixture[str]) -> None:
+    with lock(home()):
+        assert (
+            cli.main(["new", "--repo", str(tmp_path), "--check", "make test", "--json", "x"]) == 0
+        )
+    said = json.loads(capsys.readouterr().out)
+    [request] = waiting()
+    assert said == {
+        "id": request.id,
+        "repo": str(tmp_path.resolve()),
+        "plan": False,
+        "prefilled": {"check": "make test"},
+        "app": "sent",
+    }
+    assert cli.main(["new", "--repo", str(tmp_path), "--json", "y"]) == 0
+    said = json.loads(capsys.readouterr().out)
+    assert said["prefilled"] == {} and said["app"] == "started"
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--setup", "x", "--no-setup"],
+        ["--check", "x", "--no-check"],
+        ["--mode", "fast"],
+    ],
+)
+def test_new_refuses_flags_that_disagree(
+    flags: list[str], tmp_path: Path, launched: Launched
+) -> None:
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["new", "--repo", str(tmp_path), *flags, "x"])
+    assert stop.value.code == 2
+    assert waiting() == []
+
+
+@pytest.mark.parametrize(
+    ("flags", "why"),
+    [
+        (["--check", "npm ci\nnpm test"], "build and test command must be one line"),
+        (["--setup", "x" * 2001], "set up command is too long"),
+    ],
+)
+def test_new_refuses_a_bad_command(
+    flags: list[str],
+    why: str,
+    tmp_path: Path,
+    launched: Launched,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli.main(["new", "--repo", str(tmp_path), *flags, "x"]) == 2
+    assert why in capsys.readouterr().err
+    assert launched.times == 0
+    assert waiting() == []
+
+
+def test_on_a_mac_an_open_app_is_brought_forward(
+    tmp_path: Path, launched: Launched, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli, "app_command", lambda: ["open", "/Applications/Stepwise.app"])
+    monkeypatch.setattr(cli, "is_open", lambda: True)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    assert cli.main(["new", "--repo", str(tmp_path), "x"]) == 0
+    assert launched.times == 1  # `open` of an app that is open only brings it forward
+    monkeypatch.setattr(sys, "platform", "linux")
+    assert cli.main(["new", "--repo", str(tmp_path), "y"]) == 0
+    assert launched.times == 1
 
 
 def test_start_app_detaches_and_never_waits(monkeypatch: pytest.MonkeyPatch) -> None:
