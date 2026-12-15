@@ -18,6 +18,18 @@ version that passes your checks. It runs the Claude Code you already have.
 - One pull request per change: a branch in your repo, and a push only when you press it.
 - While it waits for you, no agent runs.
 
+## What Stepwise is for
+
+Stepwise is not a spec writer or a high-level planner: that stays with your main coding agent
+(Claude Code, Kiro) and you. Requirements, specs, design, choosing an approach and breaking a
+project into changes happen there. Stepwise is for low-level implementation planning: once one
+change in one repo is decided and concrete, it lays out the exact code steps, their order and what
+each needs, the files each touches and how each is checked, and you approve them one by one.
+
+Good fits: "add retry with backoff to uploads", "move X behind a setting", "rename this API and
+update its callers". Poor fits: "design the new service", "write a spec for ...", "figure out what
+we should build", research, work across several repos, or a one-line change an agent can just make.
+
 ## Install
 
 On a Mac (Apple silicon), in Terminal:
@@ -66,8 +78,10 @@ flowchart LR
 ## Hand a task to Stepwise from your agent
 
 **In Claude Code: say "start a stepwise for this change" (or type `/stepwise`).** Claude Code writes
-a step-by-step plan from your conversation and sends it to Stepwise; you check it there and press
-**Use this plan**. Kiro works the same way. The Mac installer sets this up when it finds
+a step-by-step implementation plan from your conversation, works out the repo's real set up and
+build and test commands from the repo, and sends both to Stepwise; you check them there and press
+**Use these** and **Use this plan**. Ask it "how is my stepwise going?" and it reads
+`stepwise status`. Kiro works the same way (its steering file is always loaded). The Mac installer sets this up when it finds
 `~/.claude` or `~/.kiro`. If you installed another way, run `stepwise install-skill` (or
 `--claude` / `--kiro` for one of them; `--print claude` shows the text to copy by hand). It writes
 `~/.claude/skills/stepwise/SKILL.md` and `~/.kiro/steering/stepwise.md`, never replaces a file that
@@ -75,27 +89,52 @@ is not Stepwise's unless you add `--force`, and is undone by deleting the file. 
 the network.
 
 To do the same by hand, or from another coding agent, tell it to open Stepwise with a task, and
-Stepwise opens with the repo and the task already filled in:
+Stepwise opens with the repo, the task and (if given) the repo's commands already filled in:
 
-    stepwise new --repo "$PWD" --plan --file plan.md    # a plan, to be done step by step
-    stepwise new --repo "$PWD" "Add a retry to the upload"
+    stepwise new --repo "$PWD" --plan --file plan.md \
+      --setup "brazil-build" --check "brazil-build release && npm test"
+    stepwise new --repo "$PWD" --no-setup --check "make test" "Add a retry to the upload"
+
+| `stepwise new` | What it fills in |
+|---|---|
+| `--repo DIR` | The repo (required). |
+| `TASK`, `--file PATH`, `-` | The task: as text, from a file, or (`-`) from standard input. |
+| `--plan` | The task is a step-by-step plan: it becomes boxes at once. |
+| `--setup CMD` / `--no-setup` | The repo's set up command, run once per task, or none. |
+| `--check CMD` / `--no-check` | The build and test command, run after each step, or none. |
+| `--mode approve\|automatic` | How the task's code is accepted once started (Approve each step is the usual). |
+| `--json` | Print `{"id", "repo", "plan", "prefilled", "app"}` instead of a sentence. |
+
+Commands are one line each (2,000 letters at most); join several with `&&`. Given commands replace
+Stepwise's guesses and are marked "From the command line", and the person still presses
+**Use these** for them. A mode shows in the start note, where the person can change it.
 
 `stepwise` is a short command the installer puts in `~/.local/bin` (add that folder to your PATH if
-it is not there); from source, use `uv run stepwise-app new ...`. A task of `-` is read from
-standard input. If Stepwise is not open, it is started; if it is, its window comes forward.
+it is not there); from source, use `uv run stepwise-app new ...`. If Stepwise is not open, it is
+started; if it is, its window comes forward and shows the request, from whatever screen it was on.
 
 **Nothing runs until you press the start button.** A request only fills in the form, and Stepwise
 still asks you to confirm the repo's setup and check commands. If you are already typing a task,
 Stepwise offers the new one in a banner (**Use it** or **Dismiss**) instead of replacing yours.
 Requests wait in `inbox/` in the data folder for a day, at most 20 of them.
 
-To teach another agent, add this to `AGENTS.md`, `CLAUDE.md` or `.kiro/steering/stepwise.md` (also in
-[docs/agents.md](docs/agents.md)):
+Two commands only read, and work whether or not Stepwise is open:
+
+    stepwise status --repo "$PWD"   # the newest task there: what needs you and why, steps, decisions
+    stepwise tasks                  # every task, changed last first
+
+`status` takes `--task ID` instead, and both take `--json` for agents. They never accept, answer or
+change anything.
+
+To teach another agent, add this to `AGENTS.md`, `CLAUDE.md` or `.kiro/steering/stepwise.md` (the
+fuller text is in [docs/agents.md](docs/agents.md)):
 
 ```markdown
-When the user asks to do work in Stepwise, run `stepwise new --repo "$PWD" --plan --file <plan.md>`
-for a step-by-step plan, or `stepwise new --repo "$PWD" "<task>"` for a short task. Do not start the
-work yourself: Stepwise waits for the user to press Start.
+When the user asks to do a decided, concrete change in Stepwise, write a step-by-step
+implementation plan and run `stepwise new --repo "$PWD" --plan --file <plan.md> --setup "<set up>"
+--check "<build and test>"`, with the repo's real commands (from its README, package.json, Makefile
+or build files; ask if unsure). Do not start the work yourself: Stepwise waits for the user to
+press the button. `stepwise status --repo "$PWD" --json` says how it is going.
 ```
 
 ## Run

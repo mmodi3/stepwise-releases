@@ -89,7 +89,7 @@ def test_the_skill_has_valid_front_matter():
 
 def test_the_steering_file_has_valid_front_matter():
     front = _front(skills.text("kiro"))
-    assert front["inclusion"] == "auto" and front["name"] == "stepwise"
+    assert front["inclusion"] == "always" and front["name"] == "stepwise"
     assert "stepwise" in front["description"] and skills.MARKER in skills.text("kiro")
 
 
@@ -98,6 +98,40 @@ def test_the_skill_never_downloads_or_starts_work():
         words = skills.text(name)
         assert "curl" not in words.replace("Do not run the installer", "")
         assert "Do not make the change yourself" in words
+        assert "Do not press anything in Stepwise" in words
+        assert "Do not run the installer or download anything yourself" in words
+        assert "Never try to accept, apply, answer or press anything yourself" in words
+
+
+@pytest.mark.parametrize("name", ["claude", "kiro"])
+def test_the_skill_passes_the_repos_real_commands(name: str):
+    words = skills.text(name)
+    for flag in ("--setup", "--check", "--no-setup", "--mode", "--json"):
+        assert flag in words
+    assert '--check "brazil-build release && npm test"' in words
+    assert "ask the person one question rather than guessing" in words
+    assert "The person still confirms both commands" in words
+    assert 'stepwise status --repo "ROOT" --json' in words
+
+
+@pytest.mark.parametrize("name", ["claude", "kiro"])
+def test_the_skill_says_what_stepwise_is_for(name: str):
+    words = skills.text(name)
+    front = _front(words)
+    assert "already decided, concrete code change in one repo" in front["description"]
+    assert "Not for specs, design, research or deciding what to build" in front["description"]
+    assert ": " not in front["description"]  # plain YAML
+    assert "## What Stepwise is for" in words
+    assert words.index("## What Stepwise is for") < words.index("## 1. Find the repo")
+    assert "add retry with backoff to uploads" in words and "design the new service" in words
+
+
+def test_an_older_file_of_ours_gets_the_new_text(fake_home: Path):
+    path = fake_home / KIRO
+    path.parent.mkdir(parents=True)
+    path.write_text(f"---\ninclusion: auto\n---\n{skills.MARKER}\nold\n", "utf-8")
+    assert cli.main(["install-skill", "--kiro"]) == 0
+    assert _front(path.read_text("utf-8"))["inclusion"] == "always"
 
 
 @pytest.mark.parametrize("name", ["claude", "kiro"])
