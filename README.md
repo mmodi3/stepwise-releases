@@ -82,9 +82,10 @@ flowchart LR
 ## Hand a task to Stepwise from your agent
 
 **In Claude Code: say "start a stepwise for this change" (or type `/stepwise`).** Claude Code writes
-a step-by-step implementation plan from your conversation, works out the repo's real set up and
-build and test commands from the repo, and sends both to Stepwise; you check them there and press
-**Use these** and **Use this plan**. Ask it "how is my stepwise going?" and it reads
+a short brief of the decided change (what, the decisions already made, scope, and how you'll know it
+works), works out the repo's real set up and build and test commands, and sends both to Stepwise.
+Stepwise's planner then works out the steps; you check the commands and press **Plan it**. If you
+want your agent's exact steps used instead, say so and it sends them as a plan (**Use this plan**). Ask it "how is my stepwise going?" and it reads
 `stepwise status`. Kiro works the same way (its steering file is always loaded). The Mac installer sets this up when it finds
 `~/.claude` or `~/.kiro`. If you installed another way, run `stepwise install-skill` (or
 `--claude` / `--kiro` for one of them; `--print claude` shows the text to copy by hand). It writes
@@ -95,7 +96,7 @@ the network.
 To do the same by hand, or from another coding agent, tell it to open Stepwise with a task, and
 Stepwise opens with the repo, the task and (if given) the repo's commands already filled in:
 
-    stepwise new --repo "$PWD" --plan --file plan.md \
+    stepwise new --repo "$PWD" --file brief.md \
       --setup "brazil-build" --check "brazil-build release && npm test"
     stepwise new --repo "$PWD" --no-setup --check "make test" "Add a retry to the upload"
 
@@ -134,9 +135,9 @@ To teach another agent, add this to `AGENTS.md`, `CLAUDE.md` or `.kiro/steering/
 fuller text is in [docs/agents.md](docs/agents.md)):
 
 ```markdown
-When the user asks to do a decided, concrete change in Stepwise, write a step-by-step
-implementation plan and run `stepwise new --repo "$PWD" --plan --file <plan.md> --setup "<set up>"
---check "<build and test>"`, with the repo's real commands (from its README, package.json, Makefile
+When the user asks to do a decided, concrete change in Stepwise, write a short brief (what to
+change, the decisions already made, scope, how to tell it works; no steps, Stepwise plans those)
+and run `stepwise new --repo "$PWD" --file <brief.md> --setup "<set up>" --check "<build and test>"`, with the repo's real commands (from its README, package.json, Makefile
 or build files; ask if unsure). Do not start the work yourself: Stepwise waits for the user to
 press the button. `stepwise status --repo "$PWD" --json` says how it is going.
 ```

@@ -135,10 +135,21 @@ def test_an_older_file_of_ours_gets_the_new_text(fake_home: Path):
 
 
 @pytest.mark.parametrize("name", ["claude", "kiro"])
+def test_the_brief_is_no_plan_so_stepwise_plans_it(name: str):
+    words = skills.text(name)
+    brief = re.findall(r"```markdown\n(.*?)```", words, re.DOTALL)[0]
+    found = pasted.read(brief)
+    assert not found.is_plan and found.steps == []
+    assert len(found.decisions) == 1
+    assert 'stepwise new --repo "ROOT" --file "$brief"' in words
+    assert "press Plan it" in words
+
+
+@pytest.mark.parametrize("name", ["claude", "kiro"])
 def test_the_plan_template_is_a_plan(name: str):
-    block = re.search(r"```markdown\n(.*?)```", skills.text(name), re.DOTALL)
-    assert block
-    plan = pasted.read(block[1])
+    blocks = re.findall(r"```markdown\n(.*?)```", skills.text(name), re.DOTALL)
+    assert len(blocks) == 2
+    plan = pasted.read(blocks[1])
     assert plan.is_plan
     assert [step.number for step in plan.steps] == [1, 2, 3]
     assert plan.steps[0].paths == ["src/example/thing.py"]

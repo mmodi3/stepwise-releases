@@ -2,8 +2,8 @@
 
 Claude Code and Kiro: run `stepwise install-skill` (the Mac installer does it when it finds
 `~/.claude` or `~/.kiro`). Then say "start a stepwise for this change" (in Claude Code, also
-`/stepwise`). The agent writes a step-by-step implementation plan from the conversation, works out
-the repo's set up and build and test commands, and sends them to Stepwise. Nothing runs until you
+`/stepwise`). The agent writes a short brief of the decided change (no steps: Stepwise's planner works
+those out), works out the repo's set up and build and test commands, and sends them to Stepwise. Nothing runs until you
 confirm the commands and press the button. To undo, delete `~/.claude/skills/stepwise/SKILL.md` or
 `~/.kiro/steering/stepwise.md` (Kiro loads it always: `inclusion: always`).
 `stepwise install-skill --print claude` (or `kiro`) prints the text; running `install-skill` again
@@ -25,7 +25,7 @@ steps, their order and what each needs, the files each touches and how each is c
 ## `stepwise new`
 
 ```sh
-stepwise new --repo "$PWD" --plan --file "$plan" \
+stepwise new --repo "$PWD" --file "$brief" \
   --setup "brazil-build" --check "brazil-build release && npm test" --json
 ```
 
@@ -67,18 +67,19 @@ Stepwise does low-level implementation planning for one decided, concrete change
 is not for specs, design or deciding what to build: do that here first. When the user asks to do a
 decided change in Stepwise, hand it over; do not start the work yourself.
 
-- Plan: a title line, an optional `## Decisions` bullet list (only choices already made), then a
-  `## Steps` numbered list. Each step is small, names the files it touches in backticks and says
-  how to check it. Say `Needs step N.` for a step that depends on an earlier one that is not the
-  one before it.
+- Brief: a title line, a sentence or two on what changes and why, then optional `## Decisions`
+  (only choices already made), `## Scope` (files or areas known to be involved, in backticks, and
+  what is out of scope) and `## Done when` bullet lists. No numbered steps: Stepwise plans them.
+  Only if the user asks for their exact steps, send a `## Steps` numbered list instead, with
+  `--plan`.
 - Commands: work out the repo's real set up and build and test commands from the repo (README,
   package.json scripts, Makefile, pyproject, build tool files) or from what the user said. Ask the
   user if unsure. Pass them with `--setup "<cmd>"` (or `--no-setup`) and `--check "<cmd>"`.
-- Send it: `stepwise new --repo "$PWD" --plan --file <plan.md> --setup "<cmd>" --check "<cmd>"`
+- Send it: `stepwise new --repo "$PWD" --file <brief.md> --setup "<cmd>" --check "<cmd>"`
   (put the file outside the repo, for example with `mktemp`). Add `--mode automatic` only if the
   user asked for it.
 - Then say one line with what was filled in, such as: "Sent to Stepwise with build and test
-  `make test`. Check them and the plan, then press Use this plan."
+  `make test`. Check them and the brief, then press Plan it."
 - Asked how it is going: run `stepwise status --repo "$PWD" --json` and say in a sentence or two
   what needs the user and how many steps passed. Never accept, apply or answer anything yourself.
 ```
