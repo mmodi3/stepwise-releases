@@ -32,6 +32,23 @@ implementation planning of one change that is already decided.
   its decisions are the ones the conversation already made. If the change is not decided yet, say
   so to the person and keep working on it with them here first.
 
+## Changes across packages
+
+Stepwise works on one repo at a time. When a decided change spans several packages or repos (a
+library and its callers, a service and its client, stacks in different accounts), you own the
+order and the hand-offs; Stepwise does each package's implementation.
+
+- Work out the order with the person first: which package must change before which.
+- Hand over **one package at a time**, in that order, each with its own plan and commands.
+- Before handing over the next one, run `stepwise status --repo "<upstream root>" --json` and wait
+  until the upstream task shows `applied` (or `pushed`, if the next package builds against the
+  pushed code). Tell the person what you are waiting for; do not poll in a tight loop.
+- Never send a downstream plan that needs upstream code that is not applied or pushed yet. Name the
+  upstream change in the downstream plan's Decisions, e.g. "Uses PaymentsService's new retry API
+  (applied in PaymentsService)".
+- Deploys, cross-account permissions and wiring between accounts stay with you and the person,
+  outside Stepwise. Stepwise never deploys anything.
+
 ## 1. Find the repo
 
 Run `git rev-parse --show-toplevel`. If that fails (not a git repo), use the workspace folder (`$PWD`). Call it

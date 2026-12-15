@@ -30,6 +30,10 @@ Good fits: "add retry with backoff to uploads", "move X behind a setting", "rena
 update its callers". Poor fits: "design the new service", "write a spec for ...", "figure out what
 we should build", research, work across several repos, or a one-line change an agent can just make.
 
+Stepwise works on one repo at a time. A change across several packages (or accounts) is handed
+over one package at a time by your main agent, in order, using `stepwise status` to see when the
+upstream one is applied.
+
 ## Install
 
 On a Mac (Apple silicon), in Terminal:
