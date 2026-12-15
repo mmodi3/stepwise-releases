@@ -21,8 +21,14 @@ export function useInbox(): Inbox | null {
         const found = await get<Inbox | null>("inbox");
         setRequest((was) => (was?.id === found?.id ? was : found));
         if (found && !fetched.has(found.newest)) {
-          fetched.add(found.newest);
-          if (!/^#?\/?$/.test(location.hash)) location.hash = "/";
+          // Never leave a half-written message in a task's chat: wait until the box is empty.
+          const typing = [...document.querySelectorAll<HTMLTextAreaElement>(".chat textarea")].some(
+            (box) => box.value.trim() !== "",
+          );
+          if (!typing) {
+            fetched.add(found.newest);
+            if (!/^#?\/?$/.test(location.hash)) location.hash = "/";
+          }
         }
       } catch {
         // Not answering now: the next look tries again.

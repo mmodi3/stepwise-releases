@@ -331,7 +331,7 @@ def test_new_starts_the_app_when_it_is_not_open(
 ) -> None:
     assert cli.main(["new", "--repo", str(tmp_path), "Add a retry"]) == 0
     assert capsys.readouterr().out == (
-        "Starting Stepwise with your task. Check it and press Start.\n"
+        "Starting Stepwise with your task. Check it and press Plan it.\n"
     )
     assert launched.times == 1
     [request] = waiting()
@@ -347,7 +347,7 @@ def test_new_only_sends_when_the_app_is_open(
 ) -> None:
     with lock(home()):
         assert cli.main(["new", "--repo", str(tmp_path), "--plan", "step one"]) == 0
-        assert capsys.readouterr().out == "Sent to Stepwise. Check it and press Start.\n"
+        assert capsys.readouterr().out == "Sent to Stepwise. Check it and press Use this plan.\n"
         # the check took the lock for a moment and gave it back
         assert cli.is_open()
     assert not cli.is_open()
@@ -438,7 +438,7 @@ def test_new_fills_in_the_commands_and_mode(
     assert cli.main([*args, *flags, "--mode", "automatic"]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out == [
-        "Starting Stepwise with your task. Check it and press Start.",
+        "Starting Stepwise with your task. Check it and press Use this plan.",
         "Filled in set up: brazil-build; build and test: brazil-build release && npm test; "
         "mode: automatic. You still confirm them.",
     ]

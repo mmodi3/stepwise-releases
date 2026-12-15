@@ -65,7 +65,7 @@ def _parse(argv: Sequence[str] | None) -> argparse.Namespace:
         command.add_argument("task", metavar="TASK", help="what the agent should do")
     new = commands.add_parser(
         "new",
-        help="send a task to Stepwise to check and start (nothing runs until you press Start)",
+        help="send a task to Stepwise to check and start (nothing runs until you press its button)",
         description="Fill in Stepwise's start screen and bring its window forward. Everything "
         "given here is only filled in: the person confirms the commands and presses the button "
         "before anything runs.",
@@ -247,9 +247,10 @@ def _new(args: argparse.Namespace) -> int:
     request = inbox.Request(
         id, str(Path(args.repo).resolve()), text, args.plan, setup, check, args.mode
     )
+    button = "Use this plan" if args.plan else "Plan it"
     if is_open():
         _forward()
-        _said(args.json, request, "sent", "Sent to Stepwise. Check it and press Start.")
+        _said(args.json, request, "sent", f"Sent to Stepwise. Check it and press {button}.")
         return 0
     try:
         start_app()
@@ -260,7 +261,7 @@ def _new(args: argparse.Namespace) -> int:
         args.json,
         request,
         "started",
-        "Starting Stepwise with your task. Check it and press Start.",
+        f"Starting Stepwise with your task. Check it and press {button}.",
     )
     return 0
 

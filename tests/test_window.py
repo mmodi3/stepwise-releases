@@ -913,6 +913,20 @@ def test_commands_that_differ_from_the_confirmed_ones_are_asked_again(
     expect(page.get_by_role("button", name="Use these")).to_be_visible()
 
 
+def test_a_request_waits_while_a_chat_message_is_half_written(
+    page: Page, repo: Path, tmp_path: Path
+) -> None:
+    begin(page, repo, "Change the greeting to hello and add a shout")
+    expect(box(page, "goal")).to_be_visible()
+    chat = page.get_by_role("region", name="Chat").get_by_role("textbox")
+    chat.fill("half a thought")
+    inbox.write(tmp_path / "home", repo, "From the agent", False)
+    page.wait_for_timeout(4500)  # two looks at the inbox
+    expect(chat).to_have_value("half a thought")
+    chat.fill("")
+    expect(page.get_by_label("What do you want to change?")).to_have_value("From the agent")
+
+
 def test_a_request_brings_the_person_home_from_anywhere(
     page: Page, repo: Path, tmp_path: Path
 ) -> None:
