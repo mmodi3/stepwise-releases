@@ -12,8 +12,18 @@ import {
   type WorkspaceFile,
 } from "@codemirror/lsp-client";
 import { Text, type ChangeSet, type Extension } from "@codemirror/state";
-import { keymap, type EditorView } from "@codemirror/view";
+import { closeHoverTooltips, EditorView, keymap } from "@codemirror/view";
 import { get, token } from "./api";
+
+/** A note about a name closes when the pointer leaves the code or Escape is pressed. In Safari's
+ * engine it could stay open over the code and take the next click. */
+const closeHoverOnLeave = EditorView.domEventHandlers({
+  mouseleave: (_event, view) => void view.dispatch({ effects: closeHoverTooltips }),
+  keydown: (event, view) => {
+    if (event.key === "Escape") view.dispatch({ effects: closeHoverTooltips });
+    return false;
+  },
+});
 
 const LANGUAGES: Record<string, string> = {
   py: "python",
@@ -173,6 +183,7 @@ export class Session {
       extensions: [
         serverCompletion(),
         hoverTooltips(),
+        closeHoverOnLeave,
         signatureHelp(),
         serverDiagnostics(),
         keymap.of([...jumpToDefinitionKeymap]),
