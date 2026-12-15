@@ -348,8 +348,10 @@ def test_a_real_editor(page: Page, repo: Path) -> None:
     expect(page.locator(".cm-tooltip-hover").first).to_contain_text("loudly")
     shot(page, "p45-editor-hover")
 
-    # Go to the definition: another file, read only.
+    # Go to the definition: another file, read only. The hover note goes away first, as it does
+    # when a hand leaves the code.
     page.mouse.move(5, 5)
+    expect(page.locator(".cm-tooltip-hover")).to_have_count(0)
     code.click()
     page.keyboard.press(END)
     for _ in range(8):
