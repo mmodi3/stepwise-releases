@@ -643,7 +643,7 @@ function Finished(props: {
               ? "In your folder too. No commit was made."
               : failing
                 ? "The last good version is kept."
-                : "In the safe copy. Your folder changes when you press Apply to my folder."}
+                : "Nothing is in your folder yet."}
           </span>
         </div>
       </div>

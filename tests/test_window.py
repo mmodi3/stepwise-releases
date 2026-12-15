@@ -205,6 +205,43 @@ def test_a_question_and_the_keyboard(page: Page, repo: Path) -> None:
     expect(page.get_by_label("Graph").get_by_text("Nothing needs you")).to_be_visible()
 
 
+def test_the_chat_gives_way_to_the_step_panel(page: Page, repo: Path) -> None:
+    page.set_viewport_size({"width": 1180, "height": 760})
+    begin(page, repo, "Change the greeting to hello and add a shout")
+    chat = page.get_by_role("region", name="Chat")
+    side = page.get_by_label("Step", exact=True)
+    # Plan ready: the chart is the whole stage beside the chat, and no step is open.
+    expect(box(page, "greet")).to_contain_text("Planned")
+    expect(chat).to_be_visible()
+    expect(side).to_have_count(0)
+    page.get_by_role("button", name="Start", exact=True).click()
+    expect(box(page, "greet")).to_contain_text("Needs your review")
+    # The step opens by itself; under 1280 wide the chat folds to its rail to make room.
+    expect(side).to_be_visible()
+    expect(chat).to_be_hidden()
+    page.get_by_role("button", name="Show the chat").click()
+    expect(chat).to_be_visible()
+    expect(side).to_be_visible()
+    page.get_by_role("button", name="Hide the chat").click()
+    expect(chat).to_be_hidden()
+
+    # The step panel is as wide as the person makes it, and stays so.
+    before = side.bounding_box()
+    assert before
+    page.get_by_role("separator", name="Resize the step panel").focus()
+    page.keyboard.press("ArrowLeft")
+    page.keyboard.press("ArrowLeft")
+    expect(side).to_have_js_property("offsetWidth", round(before["width"]) + 32)
+    page.reload()
+    expect(side).to_have_js_property("offsetWidth", round(before["width"]) + 32)
+
+    # Esc on the chart closes the step; the chat comes back with the room.
+    box(page, "greet").focus()
+    page.keyboard.press("Escape")
+    expect(side).to_have_count(0)
+    expect(chat).to_be_visible()
+
+
 def test_reject_and_local_changes(page: Page, repo: Path) -> None:
     begin(page, repo, "Change the greeting", "")
     page.get_by_role("button", name="Start", exact=True).click()
