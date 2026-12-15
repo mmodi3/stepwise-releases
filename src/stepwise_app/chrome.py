@@ -76,10 +76,12 @@ def unify(window: Any, later: Callable[[Callable[[], None]], None] | None = None
             # AppKit puts the buttons back after a resize and when leaving full screen.
             centre = kit.NSNotificationCenter.defaultCenter()
             moved = (kit.NSWindowDidResizeNotification, kit.NSWindowDidExitFullScreenNotification)
+
+            def again(_note: object) -> None:
+                _again(native, kit)
+
             for name in moved:
-                centre.addObserverForName_object_queue_usingBlock_(
-                    name, native, None, lambda _note: _again(native, kit)
-                )
+                centre.addObserverForName_object_queue_usingBlock_(name, native, None, again)
         except Exception as error:
             log.info("the title bar is left as it is: %s", error, exc_info=True)
 
