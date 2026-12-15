@@ -688,18 +688,6 @@ function Finished(props: {
             </li>
           )}
           {applied && prRow}
-          <li>
-            <button className="item" onClick={() => props.onOpen("whole")}>
-              <Icon name="eye" />
-              <span className="two">
-                <b>Review the whole change</b>
-                <span>Every file as one diff, with a summary you can copy for a commit.</span>
-              </span>
-              <span className="go-mark">
-                <Icon name="chev" />
-              </span>
-            </button>
-          </li>
           {!applied && prRow}
         </ul>
       </div>
@@ -838,6 +826,15 @@ function Rest({ task, onClose }: { task: Task; onClose: () => void }) {
 /** The apply was refused because the person's own files are in the way. */
 const isBlocked = (error: string) => /so nothing was changed/.test(error);
 
+/** The files git named as in the way, if it named any. */
+export function blockingFiles(error: string): string[] {
+  const found = new Set<string>();
+  for (const match of error.matchAll(/patch failed: ([^\s:]+):\d+/g)) if (match[1]) found.add(match[1]);
+  for (const match of error.matchAll(/(?:error: )?([^\s:]+): (?:patch does not apply|already exists in working directory|does not exist in index)/g))
+    if (match[1] && match[1] !== "error") found.add(match[1]);
+  return [...found];
+}
+
 function Apply({ task, onClose }: { task: Task; onClose: () => void }) {
   const { busy, error, run } = useAction();
   const [paths, setPaths] = useState<string[] | null>(null);
@@ -902,7 +899,14 @@ function Apply({ task, onClose }: { task: Task; onClose: () => void }) {
           <div className="grow">
             {isBlocked(error) ? (
               <>
-                <b className="strong">Nothing was applied.</b> Your own edits are in the way.
+                <b className="strong">Nothing was applied.</b> Your own edits are in the way
+                {blockingFiles(error).length ? (
+                  <>
+                    {" "}in: <code>{blockingFiles(error).join(", ")}</code>.
+                  </>
+                ) : (
+                  "."
+                )}{" "}
                 Commit or stash them, then try again.
                 <details className="more-detail">
                   <summary>What git said</summary>

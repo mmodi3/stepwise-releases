@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { get, post, useAction } from "./api";
 import { Problem } from "./Dialog";
 import { Note } from "./Note";
+import { Station } from "./Station";
 import type { ReviewRun, Settings, Task } from "./types";
 
 type Look = {
@@ -183,13 +184,16 @@ export function Pull(props: { task: Task; onSelect: (id: string) => void }) {
             </div>
           )}
           {current ? (
-            <p className="ok">
-              The branch <code>{pr.branch}</code> is in your repo.
+            <p className="note ok with">
+              <Station kind="done" />
+              <span>
+                The branch <code>{pr.branch}</code> is in your repo.
+              </span>
             </p>
           ) : (
             <div className="row">
               <button
-                className="go"
+                className="primary large"
                 disabled={busy || !fields.title.trim() || !fields.branch.trim()}
               >
                 {pr ? "Update the branch" : "Make the branch"}
@@ -200,11 +204,11 @@ export function Pull(props: { task: Task; onSelect: (id: string) => void }) {
         </form>
       )}
       {look.ready && current && !sent && pr.remote && (
-        <div className="note">
+        <div className="note pushnote">
           <p>
             Sends <code>{pr.branch}</code> to <code>{url}</code>. Other people may see it.
           </p>
-          <button className="go" disabled={busy} onClick={() => void push()}>
+          <button className="primary" disabled={busy} onClick={() => void push()}>
             {busy ? "Pushing…" : `Push to ${pr.remote}`}
           </button>
         </div>
@@ -215,7 +219,7 @@ export function Pull(props: { task: Task; onSelect: (id: string) => void }) {
             Runs your review command for <code>{pr.branch}</code>. Your own files are left as they
             are.
           </p>
-          <button className="go" disabled={reviewing.busy} onClick={() => void publish()}>
+          <button disabled={reviewing.busy} onClick={() => void publish()}>
             {reviewing.busy ? "Running…" : (settings?.values.review_label ?? "Publish review")}
           </button>
           {last && !reviewing.busy && <Ran run={last} />}

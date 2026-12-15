@@ -7,7 +7,7 @@ import { applyTheme } from "./theme";
 import { Download, whenChecked } from "./Update";
 import { LEVELS, THEMES } from "./words";
 import type { About, SettingValues, Settings as Data, ThemeSetting, Update } from "./types";
-import { Brand, Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
 
 type Key = keyof SettingValues;
 type Status = { state: "saving" | "saved" | "error"; text: string };
@@ -224,8 +224,33 @@ function Toggle(props: { s: Saver; name: "debug"; label: string; note?: string }
   );
 }
 
+const SECTIONS: [string, string, IconName][] = [
+  ["agent", "Agent", "agent"],
+  ["look", "Appearance", "brush"],
+  ["pr", "Pull requests", "branch"],
+  ["debug", "Debugging", "bug"],
+  ["log", "Log", "files"],
+  ["about", "Updates and about", "info"],
+];
+
 export function SettingsView() {
   const s = useSettings();
+  const [here, setHere] = useState("agent");
+  // The section in view is the one marked in the sidebar.
+  useEffect(() => {
+    const seen = new IntersectionObserver(
+      (entries) => {
+        const top = entries.filter((entry) => entry.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+        if (top) setHere(top.target.id.slice(2));
+      },
+      { rootMargin: "-52px 0px -60% 0px" },
+    );
+    for (const [key] of SECTIONS) {
+      const at = document.getElementById(`s-${key}`);
+      if (at) seen.observe(at);
+    }
+    return () => seen.disconnect();
+  }, [s.data !== null]);
   const { data } = s;
   const [canPick, setCanPick] = useState(false);
   const [about, setAbout] = useState<About | null>(null);
@@ -259,23 +284,48 @@ export function SettingsView() {
 
   return (
     <div className="home settings">
-      <header className="top">
-        <a href="#/" title="Back" onClick={(event) => (event.preventDefault(), leaveSettings())}>
+      <header className="top pywebview-drag-region">
+        <a
+          href="#/"
+          className="button quiet backlink"
+          onClick={(event) => (event.preventDefault(), leaveSettings())}
+        >
           <Icon name="back" />
-          <Brand />
+          Back
         </a>
+        <h1 className="toptitle">Settings</h1>
         <span className="space" />
+        <span className="small dim">Saved as you change them</span>
       </header>
+      <div className="setwrap">
+      <nav className="setnav" aria-label="Sections">
+        {SECTIONS.map(([key, label, icon]) => (
+          <a
+            key={key}
+            href={`#s-${key}`}
+            className={`navrow ${here === key ? "here" : ""}`}
+            aria-current={here === key ? "true" : undefined}
+            onClick={(event) => {
+              event.preventDefault();
+              setHere(key);
+              document.getElementById(`s-${key}`)?.scrollIntoView({ block: "start" });
+            }}
+          >
+            <Icon name={icon} />
+            {label}
+          </a>
+        ))}
+      </nav>
       <main>
-        <h1>Settings</h1>
         {!data ? (
           <p className={s.problem ? "error" : "dim"} role={s.problem ? "alert" : undefined}>
             {s.problem || "Opening settings…"}
           </p>
         ) : (
           <>
-            <section className="card" aria-labelledby="h-agent">
+            <section className="sect" id="s-agent" aria-labelledby="h-agent">
               <h2 id="h-agent">Agent</h2>
+              <div className="card">
               <TextField
                 s={s}
                 name="claude_path"
@@ -315,15 +365,19 @@ export function SettingsView() {
                 lines
                 note="Arguments that let the agent write or run things are refused. The agent can only read."
               />
+              </div>
             </section>
 
-            <section className="card" aria-labelledby="h-look">
+            <section className="sect" id="s-look" aria-labelledby="h-look">
               <h2 id="h-look">Appearance</h2>
+              <div className="card">
               <Choice s={s} name="theme" label="Theme" options={THEMES} />
+              </div>
             </section>
 
-            <section className="card" aria-labelledby="h-pr">
+            <section className="sect" id="s-pr" aria-labelledby="h-pr">
               <h2 id="h-pr">Pull requests</h2>
+              <div className="card">
               <TextField s={s} name="pull_remote" label="Default remote" placeholder="origin" />
               <TextField
                 s={s}
@@ -360,10 +414,12 @@ export function SettingsView() {
                 placeholder="300"
                 note="From 10 to 3600. The command is stopped after this."
               />
+              </div>
             </section>
 
-            <section className="card" aria-labelledby="h-debug">
+            <section className="sect" id="s-debug" aria-labelledby="h-debug">
               <h2 id="h-debug">Debugging</h2>
+              <div className="card">
               <Choice s={s} name="log_level" label="How much to log" options={LEVELS} />
               <Toggle
                 s={s}
@@ -412,15 +468,19 @@ export function SettingsView() {
                   </div>
                 )}
               </div>
+              </div>
             </section>
 
-            <section className="card" aria-labelledby="h-log">
+            <section className="sect" id="s-log" aria-labelledby="h-log">
               <h2 id="h-log">Log</h2>
+              <div className="card">
               <Logs start={data.values.log_level} />
+              </div>
             </section>
 
-            <section className="card" aria-labelledby="h-about">
+            <section className="sect" id="s-about" aria-labelledby="h-about">
               <h2 id="h-about">Updates and about</h2>
+              <div className="card">
               <div className="row">
                 <button
                   disabled={checking.busy}
@@ -486,10 +546,12 @@ export function SettingsView() {
                   label="Where updates are looked for (owner/name)"
                 />
               </details>
+              </div>
             </section>
           </>
         )}
       </main>
+      </div>
     </div>
   );
 }

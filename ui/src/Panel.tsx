@@ -587,6 +587,7 @@ function CodeBody(props: PanelProps) {
         {deps}
         <FoundList step={step} />
         {step.status === "working" && <Output title={task.building || "Writing"} text={output} />}
+        {failed && <FailedNote task={task} step={step} />}
         {failed && <Output title="Why the check failed" text={details?.output ?? ""} bad />}
         {!details && !missing && <p className="dim">Loading…</p>}
         {draft.dropped && (
@@ -729,7 +730,33 @@ function CodeBody(props: PanelProps) {
   );
 }
 
-/** Steps as chips: the same station and words as on the rail. */
+/** What a failed check means for the rest: what is still kept, and that it still passes. */
+function FailedNote({ task, step }: { task: Task; step: Step }) {
+  const kept = task.steps
+    .filter((other) => other.type === "code" && other.id !== step.id && other.status === "done")
+    .map((other) => numberOf(other, task).trim());
+  const steps =
+    kept.length === 0
+      ? ""
+      : kept.length === 1
+        ? `Step ${kept[0]} is`
+        : kept.length === 2
+          ? `Steps ${kept[0]} and ${kept[1]} are`
+          : Number(kept[kept.length - 1]) - Number(kept[0]) === kept.length - 1
+            ? `Steps ${kept[0]} to ${kept[kept.length - 1]} are`
+            : `${kept.length} other steps are`;
+  return (
+    <div className="note bad with">
+      <Station kind="fail" />
+      <div>
+        <b className="strong">The check failed</b> after this step was written.{" "}
+        {steps ? `${steps} still in the safe copy and still pass.` : "Nothing of it is kept."}
+      </div>
+    </div>
+  );
+}
+
+/** Steps as chips: the same station and words as on the chart. */
 function Links(props: { steps: Step[]; task: Task; onSelect: (id: string) => void }) {
   const turn = new Set(yourTurn(props.task).map((one) => one.id));
   return props.steps.map((step) => {

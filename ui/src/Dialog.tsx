@@ -1,5 +1,5 @@
 import { detailOf } from "./api";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 export function Dialog(props: {
   title: string;
@@ -13,9 +13,13 @@ export function Dialog(props: {
   useEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();
   }, []);
+  // The default button has the focus when the dialog opens, without a ring until a key is used.
+  const [fresh, setFresh] = useState(true);
   return (
     <dialog
       ref={dialog}
+      data-fresh={fresh || undefined}
+      onKeyDown={() => setFresh(false)}
       className={props.wide ? "wide" : ""}
       onClose={props.onClose}
       onCancel={(event) => {

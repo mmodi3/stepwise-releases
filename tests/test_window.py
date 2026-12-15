@@ -258,6 +258,7 @@ def test_reject_and_local_changes(page: Page, repo: Path) -> None:
     dialog = page.get_by_role("dialog")
     dialog.get_by_role("button", name="Apply to my folder").click()
     expect(dialog).to_contain_text("nothing was changed")
+    expect(dialog).to_contain_text("Your own edits are in the way in: app.py.")
     expect(dialog.get_by_role("button", name="Try again")).to_be_visible()
     assert "mine" in (repo / "app.py").read_text()
     assert "'hi'" in (repo / "test_app.py").read_text()
