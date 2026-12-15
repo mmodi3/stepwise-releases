@@ -242,6 +242,24 @@ def test_the_chat_gives_way_to_the_step_panel(page: Page, repo: Path) -> None:
     expect(chat).to_be_visible()
 
 
+def test_the_window_feels_like_a_window(page: Page) -> None:
+    # Told by the Mac app that the toolbar is the title bar: room is left for the traffic lights.
+    expect(page.get_by_label("Repo folder")).to_be_visible()
+    address, _, place = page.url.partition("#")
+    page.goto(f"{address}?chrome=mac#{place}")
+    expect(page.locator("html")).to_have_attribute("data-chrome", "mac")
+    expect(page.locator("header.top")).to_have_css("padding-left", "78px")
+    # In the background, it looks it; brought back, it does not.
+    page.evaluate("dispatchEvent(new Event('blur'))")
+    expect(page.locator("html")).to_have_attribute("data-inactive", "")
+    page.evaluate("dispatchEvent(new Event('focus'))")
+    expect(page.locator("html")).not_to_have_attribute("data-inactive", "")
+    # No browser menu on the interface; text fields keep theirs.
+    shown = "e => e.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true}))"
+    assert page.locator("header.top").evaluate(shown) is False
+    assert page.get_by_label("Repo folder").evaluate(shown) is True
+
+
 def test_reject_and_local_changes(page: Page, repo: Path) -> None:
     begin(page, repo, "Change the greeting", "")
     page.get_by_role("button", name="Start", exact=True).click()

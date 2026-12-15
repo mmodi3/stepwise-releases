@@ -37,7 +37,25 @@ function App() {
   return task ? <TaskView key={task} id={task} /> : <Home />;
 }
 
+// The window, not a web page: no context menu outside text, controls never drag the window,
+// and a window in the background looks it.
+const html = document.documentElement;
+if (new URLSearchParams(location.search).get("chrome") === "mac") html.dataset.chrome = "mac";
+addEventListener("blur", () => (html.dataset.inactive = ""));
+addEventListener("focus", () => delete html.dataset.inactive);
+addEventListener("contextmenu", (event) => {
+  const at = event.target as HTMLElement;
+  if (event.altKey || at.closest("input, textarea, .cm-editor, pre, code, .lines .text, .log")) return;
+  event.preventDefault();
+});
+
 const root = document.getElementById("root");
+// Pressing a control in the toolbar is not the start of moving the window.
+root?.addEventListener("mousedown", (event) => {
+  const at = event.target as HTMLElement;
+  if (at.closest(".pywebview-drag-region") && at.closest("button, a, input, select, textarea, label, [role=group]"))
+    event.stopPropagation();
+});
 if (root)
   createRoot(root).render(
     <StrictMode>

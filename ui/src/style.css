@@ -872,3 +872,59 @@ dialog[data-fresh] :focus-visible { outline: none; }
 .settings .field > textarea { font-size: 12px; }
 .settings .card .logs { padding: 12px 14px; }
 @media (max-width: 900px) { .setwrap { grid-template-columns: minmax(0, 1fr); } .setnav { display: none; } }
+
+/* ---------- The window, not a web page ---------- */
+/* On a Mac the toolbar is the title bar: the traffic lights sit in its first 78 px. */
+html[data-chrome="mac"] .top { padding-left: 78px; }
+html[data-chrome="mac"] .settings .top .backlink { margin-left: 0; }
+/* Interface text is not selectable; what is read or copied is: chat, code, logs, paths. */
+body { -webkit-user-select: none; user-select: none; }
+:is(.lines .text, .line .text, pre, code, .cm-editor, .output, .log, input, textarea, .plain, .desc, .sketch, .question, .about dd, .error p, .note) { -webkit-user-select: text; user-select: text; }
+img, a, svg { -webkit-user-drag: none; }
+a.button, .navrow, .node, .chip { cursor: default; }
+
+/* A window in the background: selection goes grey, green and amber fills are muted. */
+html[data-inactive] { --focus-tint: var(--hover); }
+html[data-inactive] .node.n-sel, html[data-inactive] .node:focus-visible { outline-color: var(--line-2); }
+html[data-inactive] .chip[aria-pressed="true"] { box-shadow: inset 0 0 0 1.5px var(--line-2); }
+html[data-inactive] .seg button[aria-pressed="true"] { box-shadow: none; }
+html[data-inactive] button.go { background: color-mix(in srgb, var(--pass) 85%, var(--sheet)); }
+html[data-inactive] button.primary { background: color-mix(in srgb, var(--primary) 70%, var(--raise)); }
+html[data-inactive] .node.n-you { background: color-mix(in srgb, var(--you-tint) 85%, var(--sheet)); border-color: color-mix(in srgb, var(--you) 85%, var(--sheet)); }
+html[data-inactive] .edge.kept { stroke: color-mix(in srgb, var(--pass) 85%, var(--sheet)); }
+html[data-inactive] .head.kept { fill: color-mix(in srgb, var(--pass) 85%, var(--sheet)); }
+html[data-inactive] .mk .st-pass { fill: color-mix(in srgb, var(--pass) 85%, var(--sheet)); }
+html[data-inactive] .mk .st-you { fill: color-mix(in srgb, var(--you-fill) 85%, var(--sheet)); }
+html[data-inactive] .top { color: var(--text-3); }
+html[data-inactive] .top :is(.crumb .repo, .seg button[aria-pressed="true"]) { color: var(--text-2); }
+
+/* ---------- Less motion ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  .node.n-step.n-work::after { animation: none; background: var(--text); opacity: .35; background-size: 100% 100%; }
+  .mk .st-arc { animation: none; }
+  .edge.kept.filling { animation: none; stroke-dasharray: none; stroke-dashoffset: 0; }
+  .flow .react-flow__node { transition: none; }
+}
+
+/* ---------- Forced colours: outlines in the system's text colour, shapes kept ---------- */
+@media (forced-colors: active) {
+  .node { border-color: CanvasText; forced-color-adjust: none; background: Canvas; color: CanvasText; box-shadow: none; }
+  .node.n-planned, .node.n-later { border-style: dashed; }
+  .node.n-you, .node.n-fail { border-width: 2px; }
+  .node.n-sel, .node:focus-visible { outline-color: Highlight; }
+  .node .word, .node .kind, .node .nstat, .node .cmd, .node .file { color: CanvasText !important; }
+  .node.n-decision .shape path { fill: Canvas; stroke: CanvasText; }
+  .edge { stroke: CanvasText !important; filter: none; }
+  .edge.kept { stroke-width: 3; }
+  .head.planned, .head.kept, .head.doubt { fill: CanvasText; }
+  .port { background: CanvasText !important; }
+  .mk { forced-color-adjust: none; }
+  .mk :is(.st-pass, .st-you, .st-fail, .st-start, .st-dot) { fill: CanvasText; stroke: CanvasText; }
+  .mk :is(.st-on-pass, .st-on-fail) { stroke: Canvas; }
+  .mk .st-on-you { fill: Canvas; }
+  .mk :is(.st-todo, .st-ring, .st-quiet, .st-arc, .st-idle) { stroke: CanvasText; }
+  .float, .startbar, .minimap, .toast { border: 1px solid CanvasText; }
+  .jump, .chip { border: 1px solid CanvasText; }
+  .vignette { display: none; }
+}

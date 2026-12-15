@@ -14,7 +14,7 @@ from typing import Any
 
 import uvicorn
 
-from stepwise_app import __version__, inbox, logs
+from stepwise_app import __version__, chrome, inbox, logs
 from stepwise_app.claude import ClaudeCode
 from stepwise_app.safe_copy import home
 from stepwise_app.server import Service, make_app
@@ -209,7 +209,14 @@ def _open_window(backend: Backend, debug: bool = False) -> bool:
         over = threading.Event()
 
         def begin() -> None:
-            started.append(backend.start())
+            address = backend.start()
+            for _ in range(100):  # the native window comes a moment after the loop starts
+                if getattr(window, "native", None) is not None:
+                    break
+                time.sleep(0.05)
+            if chrome.unify(window):
+                address = chrome.with_chrome(address)
+            started.append(address)
             window.load_url(started[0])
             log.info("window open")
             threading.Thread(
