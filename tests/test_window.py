@@ -560,7 +560,8 @@ def test_a_pasted_plan_is_shown_first_and_becomes_boxes(page: Page, repo: Path) 
         "1. Change the greeting in app.py and test_app.py\n2. Add a shout in shout.py, after step 1"
     )
     words.fill(pasted)
-    if words.input_value() != pasted:  # WebKit can drop a fill that lands mid-render; a person retypes
+    # WebKit can drop a fill that lands mid-render; a person would retype.
+    if words.input_value() != pasted:
         words.fill(pasted)
     expect(words).to_have_value(pasted)
     offer = page.get_by_role("group", name="Your plan")
