@@ -44,8 +44,6 @@ It starts, but does not contain, Claude Code, Git and the WebView2 runtime.
 | @codemirror/state | 6.7.6 | MIT | npm |
 | @codemirror/streamparser | 6.0.0 | MIT | npm |
 | @codemirror/view | 6.44.2 | MIT | npm |
-| @dagrejs/dagre | 3.1.4 | MIT | npm |
-| @dagrejs/graphlib | 4.0.8 | MIT | npm |
 | @lezer/common | 1.5.7 | MIT | npm |
 | @lezer/cpp | 1.1.6 | MIT | npm |
 | @lezer/css | 1.3.9 | MIT | npm |
@@ -64,33 +62,15 @@ It starts, but does not contain, Claude Code, Git and the WebView2 runtime.
 | @lezer/xml | 1.0.6 | MIT | npm |
 | @lezer/yaml | 1.0.4 | MIT | npm |
 | @marijn/find-cluster-break | 1.0.4 | MIT | npm |
-| @types/d3-color | 3.1.3 | MIT | npm |
-| @types/d3-drag | 3.0.7 | MIT | npm |
-| @types/d3-interpolate | 3.0.4 | MIT | npm |
-| @types/d3-selection | 3.0.13 | MIT | npm |
-| @types/d3-transition | 3.0.9 | MIT | npm |
-| @types/d3-zoom | 3.0.9 | MIT | npm |
 | @typescript/typescript-win32-x64 | 7.0.2 | Apache-2.0 | npm |
-| @xyflow/react | 13.0.3 | MIT | npm |
-| @xyflow/system | 1.0.1 | MIT | npm |
 | annotated-doc | 0.0.7 | MIT | PyPI |
 | annotated-types | 0.8.0 | MIT | PyPI |
 | anyio | 4.16.0 | MIT | PyPI |
 | bottle | 0.13.5 | MIT | PyPI |
 | cffi | 2.1.1 | MIT-0 | PyPI |
-| classcat | 5.0.5 | MIT | npm |
 | click | 8.5.1 | BSD-3-Clause | PyPI |
 | clr-loader | 0.3.1 | see its text | PyPI |
 | crelt | 1.0.7 | MIT | npm |
-| d3-color | 3.1.1 | ISC | npm |
-| d3-dispatch | 3.0.2 | ISC | npm |
-| d3-drag | 3.0.1 | ISC | npm |
-| d3-ease | 3.0.2 | BSD-3-Clause | npm |
-| d3-interpolate | 3.0.2 | ISC | npm |
-| d3-selection | 3.0.1 | ISC | npm |
-| d3-timer | 3.0.2 | ISC | npm |
-| d3-transition | 3.0.2 | ISC | npm |
-| d3-zoom | 3.0.1 | ISC | npm |
 | fastapi | 0.165.0 | MIT | PyPI |
 | h11 | 0.16.0 | MIT | PyPI |
 | idna | 3.20 | BSD-3-Clause | PyPI |
@@ -105,7 +85,6 @@ It starts, but does not contain, Claude Code, Git and the WebView2 runtime.
 | pythonnet | 3.2.1 | MIT | PyPI |
 | pywebview | 6.2.1 | BSD License | PyPI |
 | react | 19.3.1 | MIT | npm |
-| react-compiler-runtime | 1.0.0 | MIT | npm |
 | react-dom | 19.3.1 | MIT | npm |
 | scheduler | 0.28.0 | MIT | npm |
 | starlette | 1.10.0 | BSD-3-Clause | PyPI |
@@ -119,4 +98,3 @@ It starts, but does not contain, Claude Code, Git and the WebView2 runtime.
 | vscode-languageserver-types | 3.18.6 | MIT | npm |
 | w3c-keyname | 2.2.8 | MIT | npm |
 | websockets | 17.4 | BSD-3-Clause | PyPI |
-| zustand | 5.1.0 | MIT | npm |

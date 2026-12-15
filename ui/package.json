@@ -17,9 +17,7 @@
     "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.2",
-    "@dagrejs/dagre": "^3.1.4",
     "@lezer/highlight": "^1.2.5",
-    "@xyflow/react": "^13.0.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

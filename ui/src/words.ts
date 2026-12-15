@@ -1,3 +1,4 @@
+import type { StationKind } from "./Station";
 import type { LogLevel, Phase, Step, StepType, Task } from "./types";
 
 export const TYPE_NAMES: Record<StepType, string> = {
@@ -20,26 +21,47 @@ export const PHASES: Record<StepType, Phase[]> = {
 
 export const PHASE_NAMES: Record<Phase, string> = { plan: "Plan", code: "Code", build: "Build" };
 
-/** What a box says about itself, and how it should look. */
-export function statusOf(step: Step, task: Task): { words: string; tone: string } {
-  const result = step.result === "passed" ? ", check passed" : "";
+export type Tone = "you" | "pass" | "fail" | "dim" | "busy";
+
+/** The first step this one waits for that is not finished, by its number. */
+function waitsFor(step: Step, task: Task): string {
+  const need = task.steps.find(
+    (other) => step.needs.includes(other.id) && other.type === "code" && other.status !== "done",
+  );
+  const number = need ? numberOf(need, task).trim() : "";
+  return number ? `Waits for step ${number}` : "Waits for another step";
+}
+
+/**
+ * What a step says about itself, and its tone. Short words go on the rail, where the station
+ * already shows the state; long ones in the panel.
+ */
+export function statusOf(step: Step, task: Task, long = false): { words: string; tone: Tone } {
+  const passed = step.result === "passed";
   const redo = task.redo;
   switch (step.status) {
     case "waiting":
-      return { words: "Your turn", tone: "turn" };
+      if (step.type === "decision") return { words: "Needs your answer", tone: "you" };
+      if (step.type === "command") return { words: "Needs your go-ahead", tone: "you" };
+      if (step.type === "pr") return { words: "Ready to make", tone: "you" };
+      return { words: "Needs your review", tone: "you" };
     case "accepted":
       if (redo && redo.state !== "done") return { words: "Waits for the edit", tone: "dim" };
-      return { words: step.open ? "Next in line" : "Waits for another step", tone: "busy" };
+      return { words: step.open ? "Next in line" : waitsFor(step, task), tone: "dim" };
     case "working":
       return { words: step.type === "code" ? "Writing and checking" : "Running", tone: "busy" };
     case "failed":
-      return { words: step.type === "command" ? "Failed" : "Check failed", tone: "bad" };
+      if (step.type === "command") return { words: "Failed", tone: "fail" };
+      return {
+        words: long ? "Check failed. The last good version is kept." : "Check failed",
+        tone: "fail",
+      };
     case "declined":
       return { words: "Declined", tone: "dim" };
     case "later":
       return { words: "Later", tone: "dim" };
     case "redo":
-      return { words: "↻ Updating", tone: "busy" };
+      return { words: "Updating", tone: "busy" };
     case "drafted": {
       const what =
         step.cause === "edited"
@@ -48,27 +70,82 @@ export function statusOf(step: Step, task: Task): { words: string; tone: string 
             ? "Added by your edit"
             : "Changed by your edit";
       if (redo?.state === "checking") return { words: `${what}, checking`, tone: "busy" };
-      if (redo?.state === "failed") return { words: `${what}, check failed`, tone: "bad" };
+      if (redo?.state === "failed") return { words: `${what}, check failed`, tone: "fail" };
       return { words: what, tone: "dim" };
     }
     case "done":
       if (step.type === "goal") return { words: "", tone: "dim" };
       if (step.type === "pr")
-        return { words: task.pr?.pushed ? "Pushed" : "Branch made", tone: "ok" };
-      if (step.type === "decision") return { words: step.answer, tone: "ok" };
-      if (step.result === "failed") return { words: "Kept, check fails", tone: "bad" };
-      if (step.cause === "same") return { words: "Checked: no change", tone: "ok" };
-      return { words: `${step.edited ? "Done with your edit" : "Done"}${result}`, tone: "ok" };
+        return { words: task.pr?.pushed ? "Pushed" : "Branch made", tone: "pass" };
+      if (step.type === "decision")
+        return { words: step.options.length || long ? step.answer : "Decided for you", tone: "dim" };
+      if (step.type === "check")
+        return { words: task.check ? (long ? "Built and passed" : "Passed") : "Done", tone: long ? "pass" : "dim" };
+      if (step.result === "failed") return { words: "Kept, check fails", tone: "fail" };
+      if (step.cause === "same") return { words: "Checked: no change", tone: "pass" };
+      if (long)
+        return {
+          words: `${step.edited ? "Done with your edit" : "Done"}${passed ? ", check passed" : ""}`,
+          tone: "pass",
+        };
+      if (!passed) return { words: step.edited ? "Done with your edit" : "Done", tone: "dim" };
+      return { words: step.edited ? "Passed with your edit" : "Passed", tone: "dim" };
     case "planned":
       if (step.type === "pr") return { words: task.can_pull ? "When you want" : "", tone: "dim" };
       if (step.type === "check") return { words: "After the steps", tone: "dim" };
+      if (step.type === "decision")
+        return { words: step.options.length ? step.answer : "Decided for you", tone: "dim" };
       if (step.cause === "changed") return { words: "Back to the plan", tone: "dim" };
       if (!task.started) return { words: "Planned", tone: "dim" };
-      if (!step.open) return { words: "Waits for another step", tone: "dim" };
+      if (!step.open) return { words: waitsFor(step, task), tone: "dim" };
       return task.agent
         ? { words: "Being written", tone: "busy" }
         : { words: "Not written yet", tone: "dim" };
   }
+}
+
+/** The station that marks a step, wherever it is shown. */
+export function stationOf(step: Step, task: Task, turn: Set<string>): StationKind {
+  const redo = task.redo;
+  switch (step.type) {
+    case "goal":
+      return task.steps.some((other) => other.type === "code" && isKept(other)) ? "startd" : "start";
+    case "decision":
+      if (turn.has(step.id)) return "you";
+      if (step.status === "redo") return "work";
+      return task.started && step.status === "done" ? "forkd" : "fork";
+    case "pr":
+      if (turn.has(step.id)) return "you";
+      return step.status === "done" ? "endd" : "end";
+    default:
+      break;
+  }
+  if (turn.has(step.id)) return step.status === "failed" ? "fail" : "you";
+  switch (step.status) {
+    case "done":
+      return step.result === "failed" ? "fail" : "done";
+    case "failed":
+      return task.agent || task.building ? "work" : "fail";
+    case "working":
+    case "redo":
+      return "work";
+    case "drafted":
+      return redo?.state === "checking" ? "work" : redo?.state === "failed" ? "fail" : "plan";
+    case "accepted":
+      return task.building ? "work" : "plan";
+    case "planned":
+      return task.started && step.open && task.agent && step.type === "code" ? "work" : "plan";
+    default:
+      return "plan";
+  }
+}
+
+/** In the safe copy and through its check, as far as anyone can tell. */
+export function isKept(step: Step): boolean {
+  if (step.type === "goal") return true;
+  if (step.type === "decision") return step.status === "done";
+  if (step.type === "check") return step.status === "done";
+  return step.status === "done" && step.result !== "failed";
 }
 
 /** How far a box is in each of its phases. */
@@ -107,20 +184,26 @@ export function yourTurn(task: Task): Step[] {
 export const isQuietDecision = (step: Step) =>
   step.type === "decision" && step.status !== "waiting";
 
-export function savedWords(task: Task): { words: string; tone: string } {
+/** What the safe copy holds, for the toolbar: the station and the words beside it. */
+export function savedWords(task: Task): { words: string; station: StationKind } {
+  const applied = !!task.applied && task.applied === task.head;
   switch (task.saved) {
     case "empty":
       return task.building
-        ? { words: task.building, tone: "busy" }
-        : { words: "Nothing changed yet", tone: "dim" };
+        ? { words: task.building, station: "work" }
+        : { words: "Nothing changed yet", station: "idle" };
     case "unchecked":
-      return { words: "Saved, not checked", tone: "dim" };
+      return applied
+        ? { words: "Applied to your folder", station: "done" }
+        : { words: "Saved, not checked", station: "plan" };
     case "ready":
-      return { words: "✓ Ready to build", tone: "ok" };
+      return applied
+        ? { words: "Applied to your folder", station: "done" }
+        : { words: "Safe copy passes its check", station: "done" };
     case "updating":
-      return { words: "↻ Updating, last good version kept", tone: "busy" };
+      return { words: "Updating. The last good version is kept.", station: "work" };
     case "failing":
-      return { words: "Check fails, last good version kept", tone: "bad" };
+      return { words: "Check fails. The last good version is kept.", station: "fail" };
   }
 }
 

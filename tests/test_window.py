@@ -18,8 +18,6 @@ from stepwise_app import inbox
 from stepwise_app.server import WEB
 
 END = "ControlOrMeta+End"  # to the end of the code: Ctrl+End, or Cmd+End on a Mac
-# Safari's engine moves to the next button only with Option+Tab, unless the Mac is set otherwise.
-NEXT = "Alt+Tab" if sys.platform == "darwin" else "Tab"
 # What WebKit reports as errors that are not faults of the page.
 HARMLESS = ("ResizeObserver loop", "WebSocket connection", "closed before the connection")
 
@@ -115,9 +113,9 @@ def box(page: Page, id: str):
 
 
 def says(page: Page, id: str, words: str, timeout: float = 20_000) -> None:
-    """A box that needs nobody is small and says the rest when pointed at."""
+    """A step that needs nobody is a row on the rail and says the rest when pointed at."""
     expect(box(page, id)).to_have_attribute("title", re.compile(words), timeout=timeout)
-    expect(box(page, id)).to_have_class(re.compile("small"))
+    expect(box(page, id)).to_have_class(re.compile("leaf"))
 
 
 def test_the_whole_flow(page: Page, repo: Path) -> None:
@@ -135,7 +133,7 @@ def test_the_whole_flow(page: Page, repo: Path) -> None:
     expect(page.locator(".line.lit")).to_contain_text("I will change the greeting")
 
     page.get_by_role("button", name="Start", exact=True).click()
-    expect(box(page, "greet")).to_contain_text("Your turn")
+    expect(box(page, "greet")).to_contain_text("Needs your review")
     box(page, "greet").click()
     expect(side.locator(".cm-deletedChunk").first).to_contain_text("return 'hi'")
     expect(side).to_contain_text("return 'hello'")
@@ -144,7 +142,7 @@ def test_the_whole_flow(page: Page, repo: Path) -> None:
     )
     shot(page, "step-review")
     side.get_by_role("button", name="Accept").click()
-    expect(page.locator("#saved")).to_have_text("✓ Ready to build")
+    expect(page.locator("#saved")).to_have_text("Safe copy passes its check")
 
     # The next step opens by itself. It is edited in place, then accepted.
     expect(side.get_by_role("heading", name="Add a shout")).to_be_visible()
@@ -155,8 +153,8 @@ def test_the_whole_flow(page: Page, repo: Path) -> None:
     page.keyboard.type("# mine")
     shot(page, "step-edit")
     side.get_by_role("button", name="Accept with my edits").click()
-    says(page, "shout", "Done with your edit, check passed")
-    says(page, "check", "Done")
+    says(page, "shout", "Passed with your edit")
+    says(page, "check", "Passed")
     assert not (repo / "shout.py").exists()
 
     page.get_by_role("button", name="Apply to my folder").click()
@@ -173,7 +171,7 @@ def test_the_whole_flow(page: Page, repo: Path) -> None:
 
     # A reload, and the list of tasks, both lead back here.
     page.reload()
-    says(page, "shout", "Done with your edit")
+    says(page, "shout", "Passed with your edit")
     page.get_by_role("link", name="Stepwise").click()
     expect(page.get_by_text("Applied", exact=True)).to_be_visible()
     page.get_by_text("Applied", exact=True).click()
@@ -195,13 +193,13 @@ def test_a_question_and_the_keyboard(page: Page, repo: Path) -> None:
     side = page.get_by_label("Step", exact=True)
     expect(side).to_contain_text("Hello or hey?")
     box(page, "goal").focus()
-    page.keyboard.press(NEXT)
+    page.keyboard.press("ArrowDown")  # the rail is one stop for Tab; arrows move along it
     expect(box(page, "tone")).to_be_focused()
     page.keyboard.press("Enter")
     expect(box(page, "tone")).to_have_attribute("aria-pressed", "true")
     side.get_by_role("button", name="Hey").press("Enter")
     expect(box(page, "tone")).to_have_attribute("title", re.compile("Hey"))
-    expect(page.get_by_role("button", name="Nothing needs you")).to_be_disabled()
+    expect(page.get_by_label("Graph").get_by_text("Nothing needs you")).to_be_visible()
 
 
 def test_reject_and_local_changes(page: Page, repo: Path) -> None:
@@ -228,8 +226,8 @@ def test_a_failed_check(page: Page, repo: Path) -> None:
     begin(page, repo, "break it")
     page.get_by_role("button", name="Automatic").click()
     page.get_by_role("button", name="Start", exact=True).click()
-    says(page, "bad", "check passed", 60_000)
-    expect(page.locator("#saved")).to_have_text("✓ Ready to build")
+    says(page, "bad", "Passed", 60_000)
+    expect(page.locator("#saved")).to_have_text("Safe copy passes its check")
 
 
 FIELDS = """class Field:
@@ -368,22 +366,22 @@ def test_undo_an_accept(page: Page, repo: Path) -> None:
     expect(side.get_by_role("button", name="Accept")).to_be_enabled()
     page.keyboard.press("Shift+A")
     with page.expect_response(re.compile("/undo")) as undone:
-        page.get_by_role("button", name="Undo (").click()
+        page.get_by_role("button", name="Undo", exact=True).click()
     assert undone.value.status == 200, undone.value.text()
-    expect(box(page, "greet")).to_contain_text("Your turn")
+    expect(box(page, "greet")).to_contain_text("Needs your review")
     side.get_by_role("button", name="Ask about this step").click()
     side.get_by_label("Ask about this step").fill("Why hello?")
     side.get_by_role("button", name="Ask", exact=True).click()
     expect(page.get_by_role("button", name="About: Change the greeting")).to_be_visible()
-    expect(box(page, "greet")).to_contain_text("Your turn")  # a question decides nothing
+    expect(box(page, "greet")).to_contain_text("Needs your review")  # a question decides nothing
 
 
 def test_an_edit_shows_everything_it_caused(page: Page, shop: Path) -> None:
     begin(page, shop, "Add a refund limit")
     page.get_by_role("button", name="Automatic").click()
     page.get_by_role("button", name="Start", exact=True).click()
-    says(page, "note", "Done", 90_000)
-    says(page, "check", "Done", 30_000)
+    says(page, "note", "Passed", 90_000)
+    says(page, "check", "Passed", 30_000)
     page.get_by_role("button", name="Approve each step").click()
     box(page, "rule").click()
     side = page.get_by_label("Step", exact=True)
@@ -394,18 +392,18 @@ def test_an_edit_shows_everything_it_caused(page: Page, shop: Path) -> None:
     page.keyboard.type(", 'Too big'")
     page.keyboard.press("Escape")
     side.get_by_role("button", name="Apply edit").click()
-    expect(page.locator("#saved")).to_contain_text("last good version kept")
+    expect(page.locator("#saved")).to_contain_text("The last good version is kept")
     accept = side.get_by_role("button", name="Accept edit and 2 changes")
     expect(accept).to_be_enabled()
     expect(side.get_by_text("your unsent edit was dropped")).to_have_count(0)
     expect(side).to_contain_text("was accepted")
     expect(side).to_contain_text("Fix the payout job")
-    expect(page.get_by_role("button", name="Next: your turn (1)")).to_be_visible()
+    expect(page.get_by_role("button", name="1 step needs you")).to_be_visible()
     expect(box(page, "payout")).to_contain_text("Added by your edit")
     shot(page, "p45-redo")
     side.get_by_role("button", name="Undo all").click()
     expect(box(page, "payout")).to_have_count(0)
-    expect(page.locator("#saved")).to_have_text("✓ Ready to build")
+    expect(page.locator("#saved")).to_have_text("Safe copy passes its check")
     box(page, "rule").click()
     side.get_by_role("button", name="Edit", exact=True).click()
     code.get_by_text("return amount").click()
@@ -414,7 +412,7 @@ def test_an_edit_shows_everything_it_caused(page: Page, shop: Path) -> None:
     page.keyboard.press("Escape")
     side.get_by_role("button", name="Apply edit").click()
     side.get_by_role("button", name="Accept edit and 2 changes").click()
-    expect(page.locator("#saved")).to_have_text("✓ Ready to build")
+    expect(page.locator("#saved")).to_have_text("Safe copy passes its check")
     shot(page, "p45-redo-accepted")
 
 
@@ -434,7 +432,7 @@ def test_the_plan_is_edited_on_the_map(page: Page, repo: Path) -> None:
     says(page, "shout", "Later")
     page.get_by_role("button", name="Change the plan for Add a shout").click()
     page.get_by_role("dialog").get_by_role("button", name="Bring back").click()
-    page.get_by_role("button", name="+ Add a step").click()
+    page.get_by_role("button", name="Add a step").click()
     page.get_by_label("What it does").fill("Write it down")
     page.get_by_label("File", exact=True).fill("notes.md")
     page.get_by_role("button", name="Add it").click()
@@ -471,11 +469,11 @@ def test_a_missing_check_program_is_named(page: Page, repo: Path, tmp_path: Path
 def test_who_must_act_is_clear_at_any_size(page: Page, repo: Path, count: int) -> None:
     begin(page, repo, f"big plan of {count}", "")
     expect(box(page, f"s{count - 1}")).to_be_attached()
-    expect(page.locator(".box.full")).to_have_count(0)
+    expect(page.locator(".stepcard.turn")).to_have_count(0)
     page.get_by_role("button", name="Start", exact=True).click()
-    expect(page.locator(".box.full")).to_have_count(1)
-    expect(box(page, "s0")).to_contain_text("Your turn")
-    page.get_by_role("button", name="Next: your turn (1)").click()
+    expect(page.locator(".stepcard.turn")).to_have_count(1)
+    expect(box(page, "s0")).to_contain_text("Needs your review")
+    page.get_by_role("button", name="1 step needs you").click()
     expect(box(page, "s0")).to_be_in_viewport()
     assert page.locator(".decided").count() == count // 4
     shot(page, f"p45-graph-{count}-dark")
@@ -514,8 +512,9 @@ def test_a_pasted_plan_is_shown_first_and_becomes_boxes(page: Page, repo: Path) 
     # The answer must be in before Start, or the step waits for it and is never written.
     expect(side.get_by_role("button", name="Change this decision")).to_be_visible()
     page.get_by_role("button", name="Start", exact=True).click()
-    expect(page.locator("button[data-step^=change-the-greeting]")).to_contain_text("Your turn")
-    page.locator("button[data-step^=change-the-greeting]").click()
+    greeting = page.locator("button[data-step^=change-the-greeting]")
+    expect(greeting).to_contain_text("Needs your review")
+    greeting.click()
     expect(side).to_contain_text("From your plan")
     shot(page, "p6-paste-boxes")
 
@@ -536,7 +535,7 @@ def test_a_pull_request_is_pushed_only_when_pressed(page: Page, repo: Path, tmp_
     side.get_by_role("button", name="Accept").click()
 
     # Once everything is accepted, the pull request is what is left to decide.
-    expect(box(page, "pr")).to_contain_text("Your turn")
+    expect(box(page, "pr")).to_contain_text("Ready to make")
     box(page, "pr").click()
     expect(side.get_by_label("Branch")).to_have_value(re.compile("change-the-greeting"))
     expect(side).to_contain_text("By Ann Example <ann@localhost>")
@@ -632,22 +631,22 @@ def test_an_edited_decision_is_accepted_or_undone_where_it_was_edited(
     side.get_by_role("button", name="Change this decision").click()
     side.get_by_label("Your own answer").fill(word)
     side.get_by_role("button", name="Change the answer").click()
-    page.get_by_role("button", name="Next: your turn").click()
-    expect(box(page, "word")).to_have_class(re.compile("full"))
+    page.get_by_role("button", name="1 step needs you").click()
+    expect(box(page, "word")).to_have_class(re.compile("stepcard"))
     accept = side.get_by_role("button", name="Accept edit and 2 changes")
     expect(accept).to_be_enabled()
     expect(side).to_contain_text(f"'{word}'")
     shot(page, f"p6-decision-edit-{word}")
     accept.click()
     if word == "moin":
-        expect(page.locator("#saved")).to_have_text("✓ Ready to build")
+        expect(page.locator("#saved")).to_have_text("Safe copy passes its check")
         expect(box(page, "word")).to_have_class(re.compile("decided"))
         return
     expect(side).to_contain_text("Why")
     expect(side.locator(".output").first).to_contain_text("broken")
     side.get_by_role("button", name="Undo all").click()
     expect(box(page, "word")).to_have_attribute("title", re.compile("hello"))
-    expect(page.locator("#saved")).to_have_text("✓ Ready to build")
+    expect(page.locator("#saved")).to_have_text("Safe copy passes its check")
 
 
 def test_settings_open_from_home_and_by_shortcut(page: Page) -> None:

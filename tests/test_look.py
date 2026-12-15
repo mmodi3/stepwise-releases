@@ -57,7 +57,7 @@ def test_task(page: Page, repo: Path) -> None:
     expect(box(page, "greet")).to_contain_text("Planned")
     both(page, "20-task-planned")
     page.get_by_role("button", name="Start", exact=True).click()
-    expect(box(page, "greet")).to_contain_text("Your turn")
+    expect(box(page, "greet")).to_contain_text("Needs your review")
     box(page, "greet").click()
     both(page, "21-step-review")
     side = page.get_by_label("Step", exact=True)

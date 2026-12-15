@@ -2,19 +2,29 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { post, useAction, useLive } from "./api";
 import { Chat } from "./Chat";
 import { Dialog, Problem } from "./Dialog";
-import { Graph } from "./Graph";
+import { Rail } from "./Rail";
+import { Station } from "./Station";
 import { CommandFields, nameOf } from "./Home";
 import { Keys } from "./Keys";
 import { Own } from "./Own";
 import { Panel } from "./Panel";
 import { AddStep, PlanMenu } from "./PlanMenu";
 import { ThemeButton } from "./theme";
-import type { Task } from "./types";
+import type { Step, Task } from "./types";
 import { Whole } from "./Whole";
 import { savedWords, yourTurn } from "./words";
 import { Brand, Icon } from "./Icon";
 
 type Open = "" | "apply" | "commands" | "own" | "whole" | "keys" | "add" | "rest";
+
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** The plan header's button: how many steps need the person, or that one failed. */
+function headWords(turn: Step[]): string {
+  const failed = turn.filter((step) => step.status === "failed").length;
+  if (turn[0]?.status === "failed") return `${count(failed, "step")} failed`;
+  return turn.length === 1 ? "1 step needs you" : `${turn.length} steps need you`;
+}
 
 export function TaskView({ id }: { id: string }) {
   const { task, output, lost, gone } = useLive(id);
@@ -117,37 +127,48 @@ export function TaskView({ id }: { id: string }) {
           onCommands={() => setOpen("commands")}
         />
         <section className="graph" aria-label="Graph">
-          <div className="bar">
-            <button className={turn.length ? "next" : "quiet"} disabled={!turn.length} onClick={jump}>
-              {turn.length ? `Next: your turn (${turn.length})` : "Nothing needs you"}
-            </button>
+          <div className="colhead">
+            {turn.length ? (
+              <button className={turn[0]?.status === "failed" ? "failing" : "you"} onClick={jump}>
+                {headWords(turn)}
+              </button>
+            ) : (
+              <>
+                <h2>Plan</h2>
+                <span className="small dim">
+                  {task.auto
+                    ? "Automatic. Commands still ask."
+                    : planned && !task.started
+                      ? count(task.steps.filter((box) => box.type === "code").length, "step")
+                      : "Nothing needs you"}
+                </span>
+              </>
+            )}
             <span className="space" />
+            <button className="quiet" onClick={() => setOpen("whole")}>
+              Whole change
+            </button>
+          </div>
+          {planned && !task.started && <StartBar task={task} />}
+          <Boilerplate task={task} />
+          <div className="railbox">
+            <Rail task={task} selected={selected} onSelect={select} onMenu={setMenu} go={go} />
+          </div>
+          <UndoBar task={task} />
+          <div className="colfoot">
             {planned && (
               <button className="quiet" onClick={() => setOpen("add")}>
-                + Add a step
+                <Icon name="plus" />
+                Add a step
               </button>
-            )}
-            {task.can_undo_plan && (
-              <UndoPlan task={task.id} />
             )}
             {task.ready && (
               <button className="quiet" onClick={() => setOpen("own")}>
                 Propose a change
               </button>
             )}
-            <button className="quiet" onClick={() => setOpen("whole")}>
-              Whole change
-            </button>
+            {task.can_undo_plan && <UndoPlan task={task.id} />}
           </div>
-          <Graph task={task} selected={selected} onSelect={select} onMenu={setMenu} go={go} />
-          {task.steps.length === 1 && (
-            <p className="hint">
-              {task.agent ? "Reading your repo…" : "Boxes appear here as you chat."}
-            </p>
-          )}
-          {planned && !task.started && <StartBar task={task} />}
-          <Boilerplate task={task} />
-          <UndoBar task={task} />
         </section>
         <aside className={`side ${wide ? "wide" : ""}`} aria-label="Step">
           {step ? (
@@ -205,10 +226,16 @@ function UndoPlan({ task }: { task: string }) {
 function StartBar({ task }: { task: Task }) {
   const { busy, error, run } = useAction();
   return (
-    <div className="start">
-      <span>{error || "Change the plan by chatting, or start."}</span>
+    <div className="youbar">
+      <Station kind="you" />
+      <div className="grow">
+        <b className="strong">Plan ready</b>
+        <div className={`small ${error ? "error" : "dim"}`}>
+          {error || "Change it by chatting, or start."}
+        </div>
+      </div>
       <button
-        className="go"
+        className="primary"
         disabled={busy}
         onClick={() => void run(() => post(`tasks/${task.id}/start`))}
       >
@@ -226,9 +253,11 @@ function Boilerplate({ task }: { task: Task }) {
     .map((step) => step.id);
   if (ids.length < 2) return null;
   return (
-    <div className="start">
-      <span>Only tests, renames or formatting.</span>
+    <div className="youbar">
+      <Station kind="you" />
+      <span className="grow">{ids.length} steps are only tests, renames or formatting.</span>
       <button
+        className="go"
         disabled={busy}
         onClick={() => void run(() => post(`tasks/${task.id}/accept_all`, { ids }))}
       >
@@ -254,15 +283,24 @@ function UndoBar({ task }: { task: Task }) {
     return () => window.clearInterval(timer);
   }, [undo?.id, undo?.left]);
   const step = task.steps.find((box) => box.id === undo?.id);
-  if (!left || !step) return error ? <div className="start error">{error}</div> : null;
+  if (!left || !step)
+    return error ? (
+      <div className="toast error" role="alert">
+        {error}
+      </div>
+    ) : null;
   return (
-    <div className="start" role="status">
-      <span>{error || `Accepted: ${step.title}`}</span>
+    <div className="toast" role="status">
+      <Station kind="done" size="tiny" />
+      <span className="clip">Accepted: {step.title}</span>
       <button
+        className="small"
         disabled={busy}
         onClick={() => void run(() => post(`tasks/${task.id}/steps/${step.id}/undo`))}
       >
-        Undo ({left})
+        <Icon name="undo" />
+        Undo
+        <kbd aria-hidden="true">{left}</kbd>
       </button>
     </div>
   );
@@ -319,7 +357,7 @@ function Summary(props: { task: Task; onSelect: (id: string) => void; onOpen: (o
 }
 
 function Top({ task, onOpen }: { task: Task; onOpen: (open: Open) => void }) {
-  const { words, tone } = savedWords(task);
+  const { words, station } = savedWords(task);
   const { busy, error, run } = useAction();
   const auto = (on: boolean) => run(() => post(`tasks/${task.id}/auto`, { auto: on }));
   const waiting = task.steps.some((step) => step.status === "waiting" && step.type === "code");
@@ -333,7 +371,8 @@ function Top({ task, onOpen }: { task: Task; onOpen: (open: Open) => void }) {
       </span>
       <span className="space" />
       {error && <span className="error">{error}</span>}
-      <span className={tone} aria-live="polite" id="saved">
+      <span className="saved" aria-live="polite" id="saved">
+        <Station kind={station} size="tiny" />
         {words}
       </span>
       <button className="quiet" title="Keyboard (?)" aria-label="Keyboard" onClick={() => onOpen("keys")}>

@@ -26,7 +26,7 @@ export function Panel(props: PanelProps) {
         <span className={`kind ${step.type}`}>{TYPE_NAMES[step.type]}</span>
         {step.mine && <span className="dim">Yours</span>}
         {step.pasted && <span className="dim">From your plan</span>}
-        {step.label && <span className="label">{step.label}</span>}
+        {step.label && <span className="tag">{step.label}</span>}
         <button className="link" onClick={props.onShowLine}>
           Show in chat
         </button>
@@ -510,7 +510,7 @@ function FoundList({ step }: { step: Step }) {
       <summary>Code it reaches: {step.found.length}</summary>
       {step.found.map((found) => (
         <div key={found.id} className="place">
-          <span className="label">{found.label}</span> <code>{found.path}</code>{" "}
+          <span className="tag">{found.label}</span> <code>{found.path}</code>{" "}
           <span className="dim">
             {found.fix === null
               ? "Not looked at yet"
@@ -558,7 +558,7 @@ function RedoSummary(props: PanelProps & { details: Details | null }) {
           <span className="dim">
             {other.cause === "added" ? "added" : other.was_accepted ? "was accepted" : "changed"}
           </span>
-          {other.label && <span className="label">{other.label}</span>}
+          {other.label && <span className="tag">{other.label}</span>}
           <Editors task={task.id} files={other.files} editing={false} onChange={none} onOther={none} />
         </div>
       ))}
