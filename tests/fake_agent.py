@@ -104,7 +104,55 @@ CODE: dict[str, list[dict[str, Any]]] = {
     ],
     "note": [{"path": "note.py", "content": "from api import refund\n\nNOTE = refund(1)\n"}],
     "evil": [{"path": "../evil.py", "content": "x"}],
+    # The branching plan of the design screenshots: a decision, a fork and a join.
+    "backoff": [
+        {
+            "path": "uploader/backoff.py",
+            "content": '"""How long to wait before trying again."""\n\nimport random\n\n\n'
+            "def delays(tries: int, base: float = 0.5, most: float = 30.0):\n"
+            "    for n in range(tries):\n"
+            "        yield min(most, base * 2**n) * random.uniform(0.5, 1)\n",
+        }
+    ],
+    "wrap": [
+        {
+            "path": "uploader/client.py",
+            "content": "from uploader.backoff import delays\n\n\n"
+            "def upload(send, data, tries=3):\n    for wait in delays(tries):\n"
+            "        try:\n            return send(data)\n        except OSError:\n"
+            "            continue\n    return send(data)\n",
+        }
+    ],
+    "setting": [
+        {
+            "path": "uploader/settings.py",
+            "content": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True)\n"
+            "class UploadSettings:\n    timeout_s: float = 30.0\n    max_retries: int = 3\n",
+        },
+        {"path": "docs/settings.md", "content": "UPLOAD_MAX_RETRIES   tries again, default 3\n"},
+    ],
+    "logretry": [
+        {
+            "path": "uploader/retry_log.py",
+            "content": "import logging\n\nlog = logging.getLogger(__name__)\n\n\n"
+            "def retrying(n, wait):\n    log.info('try %s in %.1fs', n, wait)\n",
+        }
+    ],
+    "tests": [
+        {
+            "path": "test_retry.py",
+            "content": "def test_gives_up_after_max():\n    assert 3 + 1 == 4\n",
+        }
+    ],
 }
+
+RETRY: list[tuple[str, str, list[str], list[str]]] = [
+    ("backoff", "Add backoff helper", ["uploader/backoff.py"], ["d1"]),
+    ("wrap", "Wrap the upload call", ["uploader/client.py"], ["backoff"]),
+    ("setting", "Add a setting for max retries", ["uploader/settings.py"], ["d1"]),
+    ("logretry", "Log each retry", ["uploader/client.py"], ["wrap"]),
+    ("tests", "Tests for retry", ["tests/test_retry.py"], ["wrap", "setting"]),
+]
 
 
 def settle(tools: "Tools", said: str) -> None:
@@ -283,6 +331,26 @@ def flow(prompt: str) -> None:
                     "needs": needs,
                 }
                 for id, needs in chain
+            ],
+        )
+        return
+    if "retry with backoff" in prompt:
+        message(
+            "Two branches: the retry itself, and a setting for how many tries. "
+            "They meet at the tests."
+        )
+        tools.use(
+            "decision",
+            id="d1",
+            title="Retry on 5xx and timeouts only",
+            why="A 4xx will not get better by trying again.",
+            choice="5xx and timeouts",
+        )
+        tools.use(
+            "plan",
+            steps=[
+                {"id": id, "title": title, "sketch": title, "paths": paths, "needs": needs}
+                for id, title, paths, needs in RETRY
             ],
         )
         return

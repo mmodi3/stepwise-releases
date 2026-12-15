@@ -23,13 +23,22 @@ export const PHASE_NAMES: Record<Phase, string> = { plan: "Plan", code: "Code", 
 
 export type Tone = "you" | "pass" | "fail" | "dim" | "busy";
 
-/** The first step this one waits for that is not finished, by its number. */
+/** The code steps this one waits for that are not finished, by their numbers. */
 function waitsFor(step: Step, task: Task): string {
-  const need = task.steps.find(
-    (other) => step.needs.includes(other.id) && other.type === "code" && other.status !== "done",
-  );
-  const number = need ? numberOf(need, task).trim() : "";
-  return number ? `Waits for step ${number}` : "Waits for another step";
+  const numbers = task.steps
+    .filter((other) => step.needs.includes(other.id) && other.type === "code" && other.status !== "done")
+    .map((other) => numberOf(other, task).trim())
+    .filter(Boolean);
+  if (numbers.length === 1) return `Waits for step ${numbers[0]}`;
+  if (numbers.length === 2) return `Waits for steps ${numbers[0]} and ${numbers[1]}`;
+  if (numbers.length > 2) return `Waits for ${numbers.length} steps`;
+  return "Waits for another step";
+}
+
+/** Before the start: a step that needs other steps says which. */
+function plannedWords(step: Step, task: Task): string {
+  const waits = waitsFor(step, task);
+  return waits === "Waits for another step" ? "Planned" : waits;
 }
 
 /**
@@ -96,7 +105,7 @@ export function statusOf(step: Step, task: Task, long = false): { words: string;
       if (step.type === "decision")
         return { words: step.options.length || step.question ? step.answer : "Decided for you", tone: "dim" };
       if (step.cause === "changed") return { words: "Back to the plan", tone: "dim" };
-      if (!task.started) return { words: "Planned", tone: "dim" };
+      if (!task.started) return { words: plannedWords(step, task), tone: "dim" };
       if (!step.open) return { words: waitsFor(step, task), tone: "dim" };
       return task.agent
         ? { words: "Being written", tone: "busy" }

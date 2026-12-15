@@ -89,6 +89,35 @@ def test_task(page: Page, repo: Path) -> None:
     both(page, "26-home-with-tasks")
 
 
+def test_the_plan_graph(page: Page, repo: Path) -> None:
+    """The branching plan: plan ready, a step to review on one branch, done."""
+    begin(page, repo, "Add retry with backoff to uploads")
+    expect(box(page, "tests")).to_contain_text("Waits for steps 2 and 3")
+    page.wait_for_timeout(600)
+    both(page, "50-graph-plan-ready")
+    page.get_by_role("button", name="Start", exact=True).click()
+    side = page.get_by_label("Step", exact=True)
+    for id in ("backoff", "wrap"):
+        expect(box(page, id)).to_contain_text("Needs your review")
+        box(page, id).click()
+        side.get_by_role("button", name="Accept").click()
+        expect(box(page, id)).to_contain_text("Passed")
+    expect(page.locator(".toast")).to_have_count(0, timeout=15_000)  # the undo toast goes
+    box(page, "setting").click()
+    expect(side.get_by_role("heading", name="Add a setting for max retries")).to_be_visible()
+    both(page, "51-graph-review")
+    side.get_by_role("button", name="Accept").click()
+    box(page, "logretry").click()
+    side.get_by_role("button", name="Accept").click()
+    expect(box(page, "tests")).to_contain_text("Needs your review")
+    box(page, "tests").click()
+    side.get_by_role("button", name="Accept").click()
+    expect(box(page, "check")).to_contain_text("Passed", timeout=30_000)
+    expect(page.locator(".toast")).to_have_count(0, timeout=15_000)
+    expect(page.get_by_label("Step", exact=True)).to_contain_text("The whole change")
+    both(page, "52-graph-done")
+
+
 def test_plan_ready_and_a_decision(page: Page, repo: Path) -> None:
     begin(page, repo, "Change the greeting to hello and add a shout")
     expect(box(page, "greet")).to_contain_text("Planned")

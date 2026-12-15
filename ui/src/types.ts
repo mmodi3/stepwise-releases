@@ -54,6 +54,8 @@ export type Step = {
   open: boolean;
   result: Result | null;
   seconds: number;
+  /** Lines added and removed by the step's code, once it is written. */
+  counts: [number, number] | null;
 };
 
 export type Line = {

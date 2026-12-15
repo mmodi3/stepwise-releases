@@ -113,9 +113,9 @@ def box(page: Page, id: str):
 
 
 def says(page: Page, id: str, words: str, timeout: float = 20_000) -> None:
-    """A step that needs nobody is a row on the rail and says the rest when pointed at."""
+    """A step that needs nobody is a calm node on the chart and says the rest when pointed at."""
     expect(box(page, id)).to_have_attribute("title", re.compile(words), timeout=timeout)
-    expect(box(page, id)).to_have_class(re.compile("leaf"))
+    expect(box(page, id)).to_have_class(re.compile(r"\bn-calm\b"))
 
 
 def test_the_whole_flow(page: Page, repo: Path) -> None:
@@ -196,7 +196,7 @@ def test_a_question_and_the_keyboard(page: Page, repo: Path) -> None:
     side = page.get_by_label("Step", exact=True)
     expect(side).to_contain_text("Hello or hey?")
     box(page, "goal").focus()
-    page.keyboard.press("ArrowDown")  # the rail is one stop for Tab; arrows move along it
+    page.keyboard.press("ArrowDown")  # the chart is one stop for Tab; arrows walk its edges
     expect(box(page, "tone")).to_be_focused()
     page.keyboard.press("Enter")
     expect(box(page, "tone")).to_have_attribute("aria-pressed", "true")
@@ -336,7 +336,7 @@ def test_a_real_editor(page: Page, repo: Path) -> None:
     expect(side.get_by_label("Code of user.py")).to_contain_text("shout_softly")
     side.get_by_role("button", name="Accept with my edits").click()
     says(page, "check", "Done")
-    page.get_by_role("button", name="Whole change").click()
+    page.get_by_role("button", name="Whole change", exact=True).click()
     whole = page.get_by_role("dialog")
     expect(whole).to_contain_text("shout_softly")
     shot(page, "p45-whole-change")
@@ -473,9 +473,9 @@ def test_a_missing_check_program_is_named(page: Page, repo: Path, tmp_path: Path
 def test_who_must_act_is_clear_at_any_size(page: Page, repo: Path, count: int) -> None:
     begin(page, repo, f"big plan of {count}", "")
     expect(box(page, f"s{count - 1}")).to_be_attached()
-    expect(page.locator(".stepcard.turn")).to_have_count(0)
+    expect(page.locator(".node.n-turn")).to_have_count(0)
     page.get_by_role("button", name="Start", exact=True).click()
-    expect(page.locator(".stepcard.turn")).to_have_count(1)
+    expect(page.locator(".node.n-turn")).to_have_count(1)
     expect(box(page, "s0")).to_contain_text("Needs your review")
     page.get_by_role("button", name="1 step needs you").click()
     expect(box(page, "s0")).to_be_in_viewport()
@@ -641,7 +641,7 @@ def test_an_edited_decision_is_accepted_or_undone_where_it_was_edited(
     side.get_by_label("Your own answer").fill(word)
     side.get_by_role("button", name="Change the answer").click()
     page.get_by_role("button", name="1 step needs you").click()
-    expect(box(page, "word")).to_have_class(re.compile("stepcard"))
+    expect(box(page, "word")).to_have_class(re.compile(r"\bn-turn\b"))
     accept = side.get_by_role("button", name="Accept edit and 2 changes")
     expect(accept).to_be_enabled()
     expect(side).to_contain_text(f"'{word}'")

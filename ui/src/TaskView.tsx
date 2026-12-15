@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { get, post, useAction, useLive } from "./api";
-import { Chat } from "./Chat";
+import { Chat, ChatRail } from "./Chat";
 import { countFiles, countLines, CountsView, tagOf } from "./counts";
 import { Dialog, Problem } from "./Dialog";
 import { CommandFields, homely, nameOf } from "./Home";
@@ -10,11 +10,11 @@ import { openSettings } from "./nav";
 import { Own } from "./Own";
 import { Panel } from "./Panel";
 import { AddStep, PlanMenu } from "./PlanMenu";
-import { Rail } from "./Rail";
-import { Station } from "./Station";
+import { Graph, progressOf } from "./Graph";
+import { Station, type StationKind } from "./Station";
 import type { Details, FileChange, Step, Task } from "./types";
 import { Whole } from "./Whole";
-import { savedWords, yourTurn } from "./words";
+import { isKept, savedWords, yourTurn } from "./words";
 
 type Open = "" | "apply" | "commands" | "own" | "whole" | "keys" | "add" | "rest";
 
@@ -30,11 +30,64 @@ function headWords(turn: Step[]): string {
 /** Everything kept is in the person's folder already. */
 const isApplied = (task: Task) => !!task.applied && task.applied === task.head;
 
-/** The code steps that count, and how many of them are done. */
-function progress(task: Task) {
-  const code = task.steps.filter((step) => step.type === "code" && step.status !== "later");
-  const done = code.filter((step) => step.status === "done").length;
-  return { all: code.length, done, over: code.length > 0 && done === code.length };
+const DRAWER = { least: 380, most: 640, usual: 460 };
+const CANVAS_LEAST = 560;
+const RAIL = 44;
+
+function storedWidth(): number {
+  try {
+    const kept = Number(localStorage.getItem("stepwise.drawer"));
+    return kept >= DRAWER.least && kept <= DRAWER.most ? kept : DRAWER.usual;
+  } catch {
+    return DRAWER.usual;
+  }
+}
+
+function keepWidth(width: number) {
+  try {
+    localStorage.setItem("stepwise.drawer", String(width));
+  } catch {
+    // Not remembered: the next window starts at the usual width.
+  }
+}
+
+function useWindowWidth(): number {
+  const [width, setWidth] = useState(innerWidth);
+  useEffect(() => {
+    const changed = () => setWidth(innerWidth);
+    addEventListener("resize", changed);
+    return () => removeEventListener("resize", changed);
+  }, []);
+  return width;
+}
+
+type ChatMode = "open" | "rail" | "over";
+
+/**
+ * Who gets the room. The canvas is always there and the widest; the drawer sits beside it; the
+ * chat gives way. With too little room the drawer narrows toward its least first, then the chat
+ * folds to its rail, and only then does the canvas get less than its least (and pans).
+ */
+export function roomOf(props: {
+  width: number;
+  drawer: number;
+  drawerOpen: boolean;
+  wide: boolean;
+  talking: boolean;
+  manual: boolean | null;
+}): { chat: ChatMode; chatWidth: number; drawer: number } {
+  const narrow = props.width < 1280;
+  const chatWidth = props.talking ? (narrow ? 300 : 344) : narrow ? 264 : 288;
+  const wanted = props.wide ? DRAWER.most : props.drawer;
+  if (!props.drawerOpen)
+    return { chat: props.manual === false ? "rail" : "open", chatWidth, drawer: 0 };
+  if (props.manual === false)
+    return { chat: "rail", chatWidth, drawer: Math.min(wanted, Math.max(DRAWER.least, props.width - RAIL - CANVAS_LEAST)) };
+  const left = props.width - chatWidth - CANVAS_LEAST;
+  if (!props.wide && left >= wanted) return { chat: "open", chatWidth, drawer: wanted };
+  if (!props.wide && left >= DRAWER.least) return { chat: "open", chatWidth, drawer: left };
+  const drawer = Math.min(wanted, Math.max(DRAWER.least, props.width - RAIL - CANVAS_LEAST));
+  return { chat: props.manual ? "over" : "rail", chatWidth, drawer };
 }
 
 export function TaskView({ id }: { id: string }) {
@@ -45,12 +98,17 @@ export function TaskView({ id }: { id: string }) {
   const [menu, setMenu] = useState<string | null>(null);
   const [open, setOpen] = useState<Open>("");
   const [go, setGo] = useState(0);
+  const [drawer, setDrawer] = useState(storedWidth);
+  const [manual, setManual] = useState<boolean | null>(null);
+  const [wholeShut, setWholeShut] = useState(false);
+  const width = useWindowWidth();
   // A step the person opened stays open. Otherwise the next thing to do opens by itself.
   const chosen = useRef(false);
 
   const turn = task ? yourTurn(task) : [];
-  const first = task && !task.started ? task.steps.find((step) => step.type === "code") : undefined;
-  const next = turn[0]?.id ?? first?.id ?? null;
+  const next = turn[0]?.id ?? null;
+  const nextNow = useRef(next);
+  nextNow.current = next;
   useEffect(() => {
     if (!chosen.current) setSelected(next);
   }, [next]);
@@ -59,11 +117,22 @@ export function TaskView({ id }: { id: string }) {
     chosen.current = true;
     setSelected(box);
     setLine(null);
+    setWholeShut(false);
   }, []);
   const done = () => {
     chosen.current = false;
     setWide(false);
+    // The task may have moved on before the answer came: the next thing opens either way.
+    setSelected(nextNow.current);
   };
+  const close = useCallback(() => {
+    chosen.current = false;
+    setSelected((was) => {
+      if (!was) setWholeShut(true);
+      return null;
+    });
+    setWide(false);
+  }, []);
   const jump = () => {
     if (!turn.length) return;
     const at = turn.findIndex((step) => step.id === selected);
@@ -73,9 +142,36 @@ export function TaskView({ id }: { id: string }) {
     setLine(null);
     setGo((was) => was + 1);
   };
+
+  const step = task?.steps.find((box) => box.id === selected);
+  const over = task ? progressOf(task).over : false;
+  const drawerOpen = !!step || (over && !wholeShut);
+  const room = roomOf({
+    width,
+    drawer,
+    drawerOpen,
+    wide,
+    talking: !!task && !task.started && !step,
+    manual,
+  });
+  const chatShown = room.chat !== "rail";
+  const toggleChat = () => setManual(!chatShown);
+
+  // Agent messages that came while the chat was folded.
+  const agentLines = task?.lines.filter((one) => one.who === "agent").length ?? 0;
+  const [seen, setSeen] = useState(agentLines);
+  useEffect(() => {
+    if (chatShown) setSeen(agentLines);
+  }, [chatShown, agentLines]);
+
   const keys = useRef<(event: KeyboardEvent) => void>(() => undefined);
   keys.current = (event) => {
     const at = event.target as HTMLElement;
+    if ((event.metaKey || event.ctrlKey) && event.key === "\\") {
+      event.preventDefault();
+      toggleChat();
+      return;
+    }
     if (at.closest("input, textarea, select, dialog, .cm-editor, [contenteditable=true]")) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const press = (name: string) => {
@@ -91,6 +187,8 @@ export function TaskView({ id }: { id: string }) {
     else if (event.key === "r") press("reject");
     else if (event.key === "/") press("talk");
     else if (event.key === "?") setOpen("keys");
+    else if (event.key === "Escape" && drawerOpen && at.closest(".canvas, .drawer")) close();
+    else if (event.key === "Enter" && at === document.body) press("start");
   };
   useEffect(() => {
     const listen = (event: KeyboardEvent) => keys.current(event);
@@ -118,10 +216,23 @@ export function TaskView({ id }: { id: string }) {
       </div>
     );
 
-  const step = task.steps.find((box) => box.id === selected);
   const planned = task.steps.some((box) => box.type === "code");
   const menuStep = task.steps.find((box) => box.id === menu);
-  const close = () => setOpen("");
+  const shut = () => setOpen("");
+  const chat = (
+    <Chat
+      task={task}
+      line={line ?? step?.line ?? null}
+      selected={selected}
+      onSelect={select}
+      onCommands={() => setOpen("commands")}
+      onFold={() => setManual(false)}
+      focus={0}
+      hidden={room.chat === "rail"}
+      className={room.chat === "over" ? "over" : ""}
+    />
+  );
+  const frame = `${room.chat} ${room.chatWidth} ${drawerOpen ? room.drawer : 0}`;
   return (
     <div className={`task ${wide ? "is-wide" : ""}`}>
       <Top task={task} lost={lost} onOpen={setOpen} />
@@ -131,89 +242,210 @@ export function TaskView({ id }: { id: string }) {
           <span>Stepwise has closed or is not answering. Open it again.</span>
         </p>
       )}
-      <div className="body" inert={lost}>
-        <Chat
-          task={task}
-          line={line ?? step?.line ?? null}
-          selected={selected}
-          onSelect={select}
-          onCommands={() => setOpen("commands")}
-        />
-        <section className="graph" aria-label="Graph">
-          <div className="colhead">
-            {turn.length ? (
-              <button
-                className={turn[0]?.status === "failed" ? "failing" : "you"}
-                aria-keyshortcuts="N"
-                onClick={jump}
-              >
-                {headWords(turn)}
+      <div
+        className={`body chat-${room.chat}`}
+        inert={lost}
+        style={{ "--chat-w": `${room.chatWidth}px`, "--drawer-w": `${room.drawer}px` } as CSSProperties}
+      >
+        {room.chat !== "open" && (
+          <ChatRail task={task} unread={agentLines > seen} onOpen={() => setManual(true)} />
+        )}
+        {chat}
+        <section className="canvas" aria-label="Graph">
+          <Graph
+            task={task}
+            selected={selected}
+            onSelect={select}
+            onMenu={setMenu}
+            go={go}
+            frame={frame}
+            topLeft={<Summit task={task} turn={turn} onJump={jump} />}
+            top={
+              planned && !task.started
+                ? ({ parallel }) => <StartBar task={task} parallel={parallel} />
+                : undefined
+            }
+            topRight={
+              <button className="quiet" onClick={() => setOpen("whole")}>
+                <Icon name="eye" />
+                Whole change
               </button>
-            ) : (
-              <>
-                <h2>Plan</h2>
-                <span className="small dim">
-                  {task.auto
-                    ? "Automatic. Commands still ask."
-                    : planned && !task.started
-                      ? count(task.steps.filter((box) => box.type === "code").length, "step")
-                      : "Nothing needs you"}
-                </span>
-              </>
+            }
+            bottomRight={
+              planned || task.ready || task.can_undo_plan ? (
+                <>
+                  {planned && (
+                    <button className="quiet" onClick={() => setOpen("add")}>
+                      <Icon name="plus" />
+                      Add a step
+                    </button>
+                  )}
+                  {task.ready && (
+                    <button className="quiet" onClick={() => setOpen("own")}>
+                      Propose a change
+                    </button>
+                  )}
+                  {task.can_undo_plan && <UndoPlan task={task.id} />}
+                </>
+              ) : undefined
+            }
+          >
+            {!planned && (
+              <p className="canvas-hint">
+                <Station kind={task.agent ? "work" : "plan"} size="tiny" />
+                {task.agent ? "Reading your repo…" : "Steps appear here as you chat."}
+              </p>
             )}
-            <span className="space" />
-            <button className="quiet" onClick={() => setOpen("whole")}>
-              Whole change
-            </button>
-          </div>
-          {planned && !task.started && <StartBar task={task} />}
-          <Boilerplate task={task} />
-          <div className="railbox">
-            <Rail task={task} selected={selected} onSelect={select} onMenu={setMenu} go={go} />
-          </div>
-          <UndoBar task={task} />
-          <div className="colfoot">
-            {planned && (
-              <button className="quiet" onClick={() => setOpen("add")}>
-                <Icon name="plus" />
-                Add a step
-              </button>
-            )}
-            {task.ready && (
-              <button className="quiet" onClick={() => setOpen("own")}>
-                Propose a change
-              </button>
-            )}
-            {task.can_undo_plan && <UndoPlan task={task.id} />}
-          </div>
+            <Boilerplate task={task} />
+            <UndoBar task={task} />
+          </Graph>
         </section>
-        <aside className="side" aria-label="Step">
-          {step ? (
-            <Panel
-              key={step.id}
-              task={task}
-              step={step}
-              output={output}
-              wide={wide}
-              onShowLine={() => setLine(step.line)}
-              onSelect={select}
-              onDone={done}
-              onWide={setWide}
+        {drawerOpen && (
+          <aside className="side drawer" aria-label="Step">
+            <Grip
+              width={room.drawer}
+              onWidth={(next) => setDrawer(next)}
+              onDone={(next) => keepWidth(next)}
             />
-          ) : (
-            <Summary task={task} wide={wide} onWide={setWide} onSelect={select} onOpen={setOpen} />
-          )}
-        </aside>
+            {step ? (
+              <Panel
+                key={step.id}
+                task={task}
+                step={step}
+                output={output}
+                wide={wide}
+                onShowLine={() => {
+                  setLine(step.line);
+                  if (!chatShown) setManual(true);
+                }}
+                onSelect={select}
+                onDone={done}
+                onWide={setWide}
+                onClose={close}
+              />
+            ) : (
+              <Finished task={task} onSelect={select} onOpen={setOpen} onClose={close} />
+            )}
+          </aside>
+        )}
       </div>
       {menuStep && <PlanMenu task={task} step={menuStep} onClose={() => setMenu(null)} />}
-      {open === "apply" && <Apply task={task} onClose={close} />}
-      {open === "commands" && <Commands task={task} onClose={close} />}
-      {open === "own" && <Own task={task} onClose={close} onAdded={select} />}
-      {open === "whole" && <Whole task={task} onClose={close} />}
-      {open === "keys" && <Keys onClose={close} />}
-      {open === "add" && <AddStep task={task} onClose={close} />}
-      {open === "rest" && <Rest task={task} onClose={close} />}
+      {open === "apply" && <Apply task={task} onClose={shut} />}
+      {open === "commands" && <Commands task={task} onClose={shut} />}
+      {open === "own" && <Own task={task} onClose={shut} onAdded={select} />}
+      {open === "whole" && <Whole task={task} onClose={shut} />}
+      {open === "keys" && <Keys onClose={shut} />}
+      {open === "add" && <AddStep task={task} onClose={shut} />}
+      {open === "rest" && <Rest task={task} onClose={shut} />}
     </div>
+  );
+}
+
+/** The drawer's left edge: drag to resize, double-click for the usual width. */
+function Grip(props: { width: number; onWidth: (width: number) => void; onDone: (width: number) => void }) {
+  const from = useRef<{ x: number; width: number } | null>(null);
+  const last = useRef(props.width);
+  const clamp = (value: number) => Math.round(Math.min(DRAWER.most, Math.max(DRAWER.least, value)));
+  const set = (value: number) => {
+    last.current = clamp(value);
+    props.onWidth(last.current);
+  };
+  return (
+    <div
+      className="grip"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize the step panel"
+      aria-valuemin={DRAWER.least}
+      aria-valuemax={DRAWER.most}
+      aria-valuenow={props.width}
+      tabIndex={0}
+      onPointerDown={(event) => {
+        from.current = { x: event.clientX, width: props.width };
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={(event) => {
+        if (from.current) set(from.current.width + from.current.x - event.clientX);
+      }}
+      onPointerUp={() => {
+        if (from.current) props.onDone(last.current);
+        from.current = null;
+      }}
+      onDoubleClick={() => {
+        set(DRAWER.usual);
+        props.onDone(DRAWER.usual);
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        set(props.width + (event.key === "ArrowLeft" ? 16 : -16));
+        props.onDone(last.current);
+      }}
+    />
+  );
+}
+
+/** Top left of the canvas: what needs the person, then a count of everything else. */
+function Summit({ task, turn, onJump }: { task: Task; turn: Step[]; onJump: () => void }) {
+  const mine = turn.filter((step) => step.type !== "pr");
+  const { all, over } = progressOf(task);
+  const code = task.steps.filter(
+    (step) => step.type === "code" && step.status !== "later" && step.status !== "declined",
+  );
+  const mineIds = new Set(mine.map((step) => step.id));
+  const counted: Record<string, number> = { kept: 0, failed: 0, you: 0, work: 0, plan: 0 };
+  for (const step of code) {
+    if (isKept(step)) counted.kept = (counted.kept ?? 0) + 1;
+    else if (step.status === "failed" || step.result === "failed") counted.failed = (counted.failed ?? 0) + 1;
+    else if (mineIds.has(step.id)) counted.you = (counted.you ?? 0) + 1;
+    else if (step.status === "working" || step.status === "redo") counted.work = (counted.work ?? 0) + 1;
+    else counted.plan = (counted.plan ?? 0) + 1;
+  }
+  counted.you = (counted.you ?? 0) + mine.filter((step) => step.type !== "code").length;
+  const tally: [StationKind, number, string][] = [
+    ["done", counted.kept ?? 0, "kept"],
+    ["fail", counted.failed ?? 0, "failed"],
+    ["you", counted.you ?? 0, "for you"],
+    ["work", counted.work ?? 0, "in work"],
+    ["plan", counted.plan ?? 0, "planned"],
+  ];
+  const quietWords = task.auto ? "Automatic. Commands still ask." : "Nothing needs you";
+  let chip: ReactNode = null;
+  if (mine.length) {
+    const failing = mine[0]?.status === "failed";
+    chip = (
+      <button className={`jump ${failing ? "bad" : "you"}`} aria-keyshortcuts="N" onClick={onJump}>
+        <Station kind={failing ? "fail" : "you"} size="mid" />
+        {headWords(mine)}
+        <Icon name="chev" />
+      </button>
+    );
+  } else if (over && task.saved !== "failing") {
+    chip = (
+      <span className="jump ok">
+        <Station kind="done" size="mid" />
+        All {count(all, "step")} passed and kept
+      </span>
+    );
+  } else if (task.started || !code.length) {
+    chip = <span className="jump calm">{quietWords}</span>;
+  }
+  const shown = tally.filter(([, n]) => n > 0);
+  if (!chip && !shown.length) return null;
+  return (
+    <>
+      {chip}
+      {shown.length > 0 && !(over && !mine.length) && (
+        <span className="tally">
+          {shown.map(([kind, n, word]) => (
+            <span key={word}>
+              <Station kind={kind} size="tiny" />
+              <b>{n}</b> {word}
+            </span>
+          ))}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -231,23 +463,25 @@ function UndoPlan({ task }: { task: string }) {
   );
 }
 
-function StartBar({ task }: { task: Task }) {
+function StartBar({ task, parallel }: { task: Task; parallel: number }) {
   const { busy, error, run } = useAction();
+  const steps = task.steps.filter((box) => box.type === "code").length;
   return (
-    <div className="youbar">
+    <div className="startbar" role="group" aria-label="Plan ready">
       <Station kind="you" />
-      <div className="grow">
-        <b className="strong">Plan ready</b>
-        <div className={`small ${error ? "error" : "dim"}`}>
-          {error || "Change it by chatting, or start."}
-        </div>
-      </div>
+      <b className="strong">Plan ready</b>
+      <span className={`sub clip ${error ? "error" : ""}`}>
+        {error ||
+          `${count(steps, "step")}${parallel > 1 ? `, ${parallel} side by side` : ""}. Change it by chatting, or start.`}
+      </span>
       <button
+        id="start"
         className="primary"
         disabled={busy}
         onClick={() => void run(() => post(`tasks/${task.id}/start`))}
       >
         Start
+        <kbd aria-hidden="true">↩</kbd>
       </button>
     </div>
   );
@@ -261,9 +495,9 @@ function Boilerplate({ task }: { task: Task }) {
     .map((step) => step.id);
   if (ids.length < 2) return null;
   return (
-    <div className="youbar">
+    <div className="startbar lower" role="group" aria-label="Small steps">
       <Station kind="you" />
-      <span className="grow">{ids.length} steps are only tests, renames or formatting.</span>
+      <span className="sub">{ids.length} steps are only tests, renames or formatting.</span>
       <button
         className="go"
         disabled={busy}
@@ -344,38 +578,12 @@ function FileList({ files }: { files: FileChange[] }) {
   );
 }
 
-/** The panel when no step is open: what is left to do, or the finish line. */
-function Summary(props: {
-  task: Task;
-  wide: boolean;
-  onWide: (wide: boolean) => void;
-  onSelect: (id: string) => void;
-  onOpen: (open: Open) => void;
-}) {
-  const { task } = props;
-  const { over } = progress(task);
-  if (!over)
-    return (
-      <div className="empty">
-        <h2>Select a step to see what is in it</h2>
-        <p>
-          {!task.steps.some((step) => step.type === "code")
-            ? "Steps appear here as you chat."
-            : task.started
-              ? "Nothing needs you now. The next step that does opens here by itself."
-              : "Nothing has been written. Starting lets Claude Code write step 1 for you to review."}
-        </p>
-      </div>
-    );
-  return <Finished {...props} />;
-}
-
+/** The drawer when every step is done: the whole change, and the finish line. */
 function Finished(props: {
   task: Task;
-  wide: boolean;
-  onWide: (wide: boolean) => void;
   onSelect: (id: string) => void;
   onOpen: (open: Open) => void;
+  onClose: () => void;
 }) {
   const { task } = props;
   const files = useWhole(task);
@@ -417,19 +625,14 @@ function Finished(props: {
     <>
       <div className="phead">
         <div className="kindrow">
+          <Icon name="files" />
           <span>The whole change</span>
           <span className="space" />
-          <button
-            className="quiet icon"
-            aria-pressed={props.wide}
-            title={props.wide ? "Make this smaller" : "Make this wider"}
-            aria-label={props.wide ? "Make this smaller" : "Make this wider"}
-            onClick={() => props.onWide(!props.wide)}
-          >
-            <Icon name={props.wide ? "narrow" : "widen"} />
+          <button className="quiet icon" title="Close (Esc)" aria-label="Close the step panel" onClick={props.onClose}>
+            <Icon name="close" />
           </button>
         </div>
-        <h2 className="ptitle">All steps are done</h2>
+        <h2 className="ptitle">All {count(progressOf(task).all, "step")} are done</h2>
         <div className="statrow">
           <Station kind={failing ? "fail" : passed || !task.check ? "done" : "work"} />
           <span className={failing ? "tone-fail" : "tone-pass"}>
@@ -537,7 +740,7 @@ function Top({ task, lost, onOpen }: { task: Task; lost: boolean; onOpen: (open:
   const { busy, error, run } = useAction();
   const auto = (on: boolean) => run(() => post(`tasks/${task.id}/auto`, { auto: on }));
   const waiting = task.steps.some((step) => step.status === "waiting" && step.type === "code");
-  const { all, done, over } = progress(task);
+  const { all, done, over } = progressOf(task);
   const applied = isApplied(task);
   const can = !applied && !lost && (task.can_apply || task.can_apply_anyway);
   const label = over || !done ? "Apply to my folder" : `Apply ${done} of ${count(all, "step")}`;

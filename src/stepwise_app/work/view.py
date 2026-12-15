@@ -1,6 +1,8 @@
 """What the window is sent about a task."""
 
+import difflib
 import time
+from functools import lru_cache
 from typing import Any, Literal
 
 from stepwise_app import redo as redos
@@ -11,6 +13,32 @@ from stepwise_app.work.base import (
     Refused,
     WorkBase,
 )
+
+
+@lru_cache(maxsize=512)
+def _counted(old: str, new: str) -> tuple[int, int]:
+    """Lines added and removed between two texts."""
+    added = removed = 0
+    for line in difflib.unified_diff(old.splitlines(), new.splitlines(), lineterm="", n=0):
+        if line.startswith("+") and not line.startswith("+++"):
+            added += 1
+        elif line.startswith("-") and not line.startswith("---"):
+            removed += 1
+    return added, removed
+
+
+def counts(step: Step) -> tuple[int, int] | None:
+    """What a written step adds and removes, for its card on the chart."""
+    if not step.files:
+        return None
+    added = removed = 0
+    for file in step.files:
+        if file.source or file.size:
+            continue  # not text
+        plus, minus = _counted(file.old or "", file.new or "")
+        added += plus
+        removed += minus
+    return added, removed
 
 
 class WindowView(WorkBase):
@@ -94,6 +122,7 @@ class WindowView(WorkBase):
         box["open"] = self.task.is_open(step)
         box["result"] = step.outcome.result if step.outcome else None
         box["seconds"] = step.outcome.seconds if step.outcome else 0
+        box["counts"] = counts(step)
         return box
 
     def details(self, id: str) -> dict[str, Any]:

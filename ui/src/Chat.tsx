@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { post, useAction } from "./api";
+import { Icon } from "./Icon";
+import { isMac } from "./nav";
 import { PlanOffer, usePasted } from "./Plan";
 import { Station } from "./Station";
 import type { Step, Task } from "./types";
@@ -20,6 +22,11 @@ export function Chat(props: {
   selected: string | null;
   onSelect: (id: string) => void;
   onCommands: () => void;
+  onFold: () => void;
+  /** Counts up when the person asks to write: the box to write in gets the focus. */
+  focus: number;
+  hidden?: boolean;
+  className?: string;
 }) {
   const { task } = props;
   const [text, setText] = useState("");
@@ -56,10 +63,24 @@ export function Chat(props: {
       setAsPlan(null);
     });
   const act = (what: string) => run(() => post(`tasks/${task.id}/${what}`));
-  const working = !task.paused && (task.agent || !!task.building || !!task.doing);
+  const working = isWorking(task);
+  useEffect(() => {
+    if (props.focus) box.current?.focus();
+  }, [props.focus]);
 
   return (
-    <section className="chat" aria-label="Chat">
+    <section className={`chat ${props.className ?? ""}`} aria-label="Chat" hidden={props.hidden}>
+      <div className="chathead">
+        <h2 className="grow">Chat</h2>
+        <button
+          className="quiet icon"
+          title={`Hide the chat (${isMac ? "⌘" : "Ctrl+"}\\)`}
+          aria-label="Hide the chat"
+          onClick={props.onFold}
+        >
+          <Icon name="side" />
+        </button>
+      </div>
       <div className="lines" role="log" aria-live="polite">
         {task.lines.map((line) => {
           const about = task.steps.filter((step) => step.id === line.step);
@@ -183,6 +204,29 @@ export function Chat(props: {
         </div>
       </form>
     </section>
+  );
+}
+
+/** The agent is doing something, or a command or check is running. */
+export const isWorking = (task: Task) => !task.paused && (task.agent || !!task.building || !!task.doing);
+
+/** The chat folded to a strip: a way back to it, a dot for what is new, and what the agent is doing. */
+export function ChatRail(props: { task: Task; unread: boolean; onOpen: () => void }) {
+  const working = isWorking(props.task);
+  return (
+    <div className="chatrail">
+      <button
+        className={`quiet icon ${props.unread ? "badge" : ""}`}
+        title={`Show the chat (${isMac ? "⌘" : "Ctrl+"}\\)`}
+        onClick={props.onOpen}
+      >
+        <Icon name="chat" />
+        <span className="sr">Show the chat{props.unread ? ", new messages" : ""}</span>
+      </button>
+      <span className="foot" title={working ? props.task.doing || "Working…" : "Idle. No agent is running."}>
+        <Station kind={working ? "work" : "idle"} size="tiny" />
+      </span>
+    </div>
   );
 }
 

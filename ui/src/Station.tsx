@@ -19,7 +19,7 @@ export type StationKind =
   | "endd" // the pull request, once its branch is made
   | "idle"; // nothing is running
 
-const SIZES = { big: 22, normal: 16, tiny: 12 } as const;
+const SIZES = { big: 22, normal: 16, mid: 14, tiny: 12 } as const;
 
 export function Station(props: { kind: StationKind; size?: keyof typeof SIZES; className?: string }) {
   const size = SIZES[props.size ?? "normal"];

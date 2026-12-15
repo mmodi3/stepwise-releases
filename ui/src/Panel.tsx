@@ -27,6 +27,7 @@ export type PanelProps = {
   onSelect: (id: string) => void;
   onDone: () => void;
   onWide: (wide: boolean) => void;
+  onClose: () => void;
 };
 
 const KIND_ICONS: Record<Step["type"], IconName> = {
@@ -105,12 +106,11 @@ export function Panel(props: PanelProps) {
           )}
           <button
             className="quiet icon"
-            aria-pressed={props.wide}
-            title={props.wide ? "Make this smaller" : "Make this wider"}
-            aria-label={props.wide ? "Make this smaller" : "Make this wider"}
-            onClick={() => props.onWide(!props.wide)}
+            title="Close (Esc)"
+            aria-label="Close the step panel"
+            onClick={props.onClose}
           >
-            <Icon name={props.wide ? "narrow" : "widen"} />
+            <Icon name="close" />
           </button>
         </div>
         <h2 className="ptitle">{step.title}</h2>
@@ -484,14 +484,30 @@ function CodeBody(props: PanelProps) {
     <>
       {needs.length + users.length + check.length > 0 && (
         <div className="deps">
-          {needs.length > 0 && <span>Needs</span>}
-          <Links steps={needs} task={task} onSelect={props.onSelect} />
-          {users.length + check.length > 0 && <span className="used">Used by</span>}
-          <Links steps={[...users, ...check]} task={task} onSelect={props.onSelect} />
-          <span className="space" />
-          <button className="link" onClick={props.onShowLine}>
-            Show in chat
-          </button>
+          {needs.length > 0 && (
+            <div className="deprow">
+              <span className="lab">Needs</span>
+              <span className="chiplist">
+                <Links steps={needs} task={task} onSelect={props.onSelect} />
+              </span>
+              {users.length + check.length === 0 && (
+                <button className="link showline" onClick={props.onShowLine}>
+                  Show in chat
+                </button>
+              )}
+            </div>
+          )}
+          {users.length + check.length > 0 && (
+            <div className="deprow">
+              <span className="lab">Used by</span>
+              <span className="chiplist">
+                <Links steps={[...users, ...check]} task={task} onSelect={props.onSelect} />
+              </span>
+              <button className="link showline" onClick={props.onShowLine}>
+                Show in chat
+              </button>
+            </div>
+          )}
         </div>
       )}
       {step.checked && <p className="dim">The agent checked: {step.checked}</p>}

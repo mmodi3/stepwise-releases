@@ -4,6 +4,7 @@ import { Home } from "./Home";
 import { SETTINGS, leaveSettings, openSettings } from "./nav";
 import { SettingsView } from "./Settings";
 import { TaskView } from "./TaskView";
+import "@xyflow/react/dist/base.css";
 import "./style.css";
 
 function taskInAddress(): string | null {
