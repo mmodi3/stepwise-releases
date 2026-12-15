@@ -404,7 +404,8 @@ button.item:disabled { color: var(--text); background: none; box-shadow: none; }
 .canvas { flex: 1 1 0; min-width: 0; position: relative; overflow: hidden; background: var(--sheet); }
 .flow { position: absolute; inset: 0; --mkbg: var(--pane); }
 .flow .react-flow { background: var(--sheet); isolation: isolate; }
-.flow .react-flow__background { z-index: 0; }
+/* The grid fades out over the last part of the canvas, so it does not run hard into the panes. */
+.flow .react-flow__background { z-index: 0; -webkit-mask-image: radial-gradient(120% 85% at 50% 45%, #000 55%, transparent 100%); mask-image: radial-gradient(120% 85% at 50% 45%, #000 55%, transparent 100%); }
 .flow .dots .react-flow__background-pattern, .flow .dots circle { fill: var(--dot); }
 .flow .react-flow__renderer { z-index: 2; }
 .flow .react-flow__pane { cursor: default; }
@@ -412,8 +413,6 @@ button.item:disabled { color: var(--text); background: none; box-shadow: none; }
 .flow .react-flow__node { cursor: default; transition: transform 200ms var(--ease); pointer-events: all !important; }
 .flow .react-flow__edge { pointer-events: none; }
 .flow .react-flow__handle.hand { opacity: 0; pointer-events: none; width: 1px; height: 1px; min-width: 0; min-height: 0; border: 0; }
-.vignette { position: absolute; inset: 0; z-index: 1; pointer-events: none; background: radial-gradient(120% 85% at 50% 45%, transparent 55%, var(--sheet) 100%); }
-.flow .react-flow__renderer ~ .vignette { z-index: 1; }
 
 /* Edges */
 .edge { fill: none; stroke-linecap: round; stroke-linejoin: round; }
@@ -926,5 +925,5 @@ html[data-inactive] .top :is(.crumb .repo, .seg button[aria-pressed="true"]) { c
   .mk :is(.st-todo, .st-ring, .st-quiet, .st-arc, .st-idle) { stroke: CanvasText; }
   .float, .startbar, .minimap, .toast { border: 1px solid CanvasText; }
   .jump, .chip { border: 1px solid CanvasText; }
-  .vignette { display: none; }
+  .flow .react-flow__background { display: none; }
 }

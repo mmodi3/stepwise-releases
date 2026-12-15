@@ -25,7 +25,8 @@ SIZES = {"wide": (1440, 900), "narrow": (1180, 760)}
 
 
 def both(page: Page, name: str) -> None:
-    """The screen in both looks, at both sizes."""
+    """The screen in both looks, at both sizes, with the pointer out of the way."""
+    page.mouse.move(1, 1)
     for size, (width, height) in SIZES.items():
         page.set_viewport_size({"width": width, "height": height})
         for look in ("dark", "light"):
@@ -76,7 +77,13 @@ def test_task(page: Page, repo: Path) -> None:
     page.get_by_role("banner").get_by_role("button", name="Apply to my folder").click()
     both(page, "24-apply-dialog")
     dialog = page.get_by_role("dialog")
+    mine = (repo / "app.py").read_text()
+    (repo / "app.py").write_text("def greet():\n    return 'mine'\n")
     dialog.get_by_role("button", name="Apply to my folder").click()
+    expect(dialog).to_contain_text("Nothing was applied")
+    both(page, "24-apply-blocked")
+    (repo / "app.py").write_text(mine)
+    dialog.get_by_role("button", name="Try again").click()
     expect(dialog).to_contain_text("shout.py")
     both(page, "24-apply-done")
     dialog.get_by_role("button", name="Close").click()
@@ -106,6 +113,10 @@ def test_the_plan_graph(page: Page, repo: Path) -> None:
     box(page, "setting").click()
     expect(side.get_by_role("heading", name="Add a setting for max retries")).to_be_visible()
     both(page, "51-graph-review")
+    page.get_by_role("button", name="Automatic").click()
+    expect(page.get_by_role("dialog", name="Automatic")).to_be_visible()
+    both(page, "54-automatic-dialog")
+    page.get_by_role("dialog").get_by_role("button", name="Cancel").click()
     side.get_by_role("button", name="Accept").click()
     box(page, "logretry").click()
     side.get_by_role("button", name="Accept").click()
@@ -116,6 +127,15 @@ def test_the_plan_graph(page: Page, repo: Path) -> None:
     expect(page.locator(".toast")).to_have_count(0, timeout=15_000)
     expect(page.get_by_label("Step", exact=True)).to_contain_text("The whole change")
     both(page, "52-graph-done")
+
+
+def test_a_long_plan(page: Page, repo: Path) -> None:
+    """Twenty steps: the chart stands on the step that needs you, with a map of the rest."""
+    begin(page, repo, "big plan of 20", "")
+    page.get_by_role("button", name="Start", exact=True).click()
+    expect(box(page, "s0")).to_contain_text("Needs your review")
+    page.wait_for_timeout(600)
+    both(page, "53-graph-long")
 
 
 def test_plan_ready_and_a_decision(page: Page, repo: Path) -> None:

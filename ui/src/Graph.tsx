@@ -24,7 +24,7 @@ import {
   type ReactNode,
 } from "react";
 import { Icon } from "./Icon";
-import { fitOf, layout, roundedPath, SIZES, type Kind, type Laid, type Point } from "./layout";
+import { fitOf, fitsWhole, layout, roundedPath, SIZES, type Kind, type Laid, type Point } from "./layout";
 import { Station, type StationKind } from "./Station";
 import type { Step, Task } from "./types";
 import { isQuietDecision, numberOf, stationOf, statusOf, TYPE_NAMES, yourTurn } from "./words";
@@ -535,7 +535,7 @@ function Canvas(props: GraphProps) {
       const view = fitOf(
         { w: at.clientWidth, h: at.clientHeight },
         { w: laid.width, h: laid.height },
-        anchor ? anchor.y + anchor.h / 2 : null,
+        anchor ? { x: anchor.cx, y: anchor.y + anchor.h / 2 } : null,
         startBar ? 72 : 60,
       );
       void flow.setViewport(view, { duration: still() ? 0 : duration });
@@ -686,7 +686,7 @@ function Canvas(props: GraphProps) {
     0,
     ...laid.ranks.map((rank) => rank.filter((id) => byId.get(id)?.kind === "step").length),
   );
-  const whole = fitOf(room.w ? room : { w: 1, h: 1 }, { w: laid.width, h: laid.height }, null).zoom >= 0.85;
+  const whole = !room.w || fitsWhole(room, { w: laid.width, h: laid.height }, startBar ? 72 : 60);
   const { zoom } = useViewport();
 
   // ⌘0 fits, ⌘+ and ⌘- zoom.
@@ -739,9 +739,8 @@ function Canvas(props: GraphProps) {
           if (event) auto.current = false;
         }}
       >
-        <Background variant={BackgroundVariant.Dots} gap={24} size={1} className="dots" />
+        <Background variant={BackgroundVariant.Dots} gap={24} size={2} color="var(--dot)" className="dots" />
       </ReactFlow>
-      <div className="vignette" aria-hidden="true" />
       {props.topLeft && <div className="float tl">{props.topLeft}</div>}
       {props.top?.({ parallel })}
       {props.topRight && <div className="float tr">{props.topRight}</div>}

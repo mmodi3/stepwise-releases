@@ -312,32 +312,46 @@ export function roundedPath(points: Point[], radius = RADIUS): string {
 
 export type Fit = { x: number; y: number; zoom: number };
 
+const PAD = { top: 60, bottom: 60, side: 32 };
+/** Below this the plan is not shrunk further: type stays readable and the view stands on a node. */
+export const LEAST_ZOOM = 0.85;
+
+/** True when the whole plan fits the canvas at 85% or more. */
+export function fitsWhole(canvas: { w: number; h: number }, plan: { w: number; h: number }, top = PAD.top): boolean {
+  const zoom = Math.min(1, (canvas.h - top - PAD.bottom) / plan.h, (canvas.w - 2 * PAD.side) / plan.w);
+  return Math.floor(zoom * 100) / 100 >= LEAST_ZOOM;
+}
+
 /**
  * Where the plan sits in a canvas of w by h. Never above 100%, so type is its true size. If the
- * whole plan fits at 85% or more it is shown whole and centred; if not, the width is fitted and the
- * view stands on the anchor, 47% down the canvas, without leaving empty canvas above the top.
+ * whole plan fits at 85% or more it is shown whole and centred; if not, the width is fitted as far
+ * as it can be and the view stands on the anchor: 47% down the canvas and centred across, without
+ * leaving empty canvas above the top or beside the sides.
  */
 export function fitOf(
   canvas: { w: number; h: number },
   plan: { w: number; h: number },
-  anchor: number | null,
-  top = 60,
+  anchor: { x: number; y: number } | null,
+  top = PAD.top,
 ): Fit {
-  const bottom = 60;
-  const side = 32;
-  const least = 0.85;
-  const room = { w: Math.max(1, canvas.w - 2 * side), h: Math.max(1, canvas.h - top - bottom) };
+  const room = { w: Math.max(1, canvas.w - 2 * PAD.side), h: Math.max(1, canvas.h - top - PAD.bottom) };
   let zoom = Math.floor(Math.min(1, room.h / plan.h, room.w / plan.w) * 100) / 100;
-  if (zoom >= least) {
+  if (zoom >= LEAST_ZOOM) {
     return {
       zoom,
       x: Math.round((canvas.w - plan.w * zoom) / 2),
       y: Math.round(top + Math.max(0, (room.h - plan.h * zoom) / 2)),
     };
   }
-  zoom = Math.max(least, Math.min(1, Math.floor((room.w / plan.w) * 100) / 100));
-  const x = Math.max(side, (canvas.w - plan.w * zoom) / 2);
-  const wanted = anchor === null ? top : canvas.h * 0.47 - anchor * zoom;
-  const y = Math.min(top, Math.max(canvas.h - bottom - plan.h * zoom, wanted));
+  zoom = Math.max(LEAST_ZOOM, Math.min(1, Math.floor((room.w / plan.w) * 100) / 100));
+  const wide = plan.w * zoom > room.w;
+  const middle = (canvas.w - plan.w * zoom) / 2;
+  const x = !wide
+    ? middle
+    : anchor === null
+      ? PAD.side
+      : Math.min(PAD.side, Math.max(canvas.w - PAD.side - plan.w * zoom, canvas.w / 2 - anchor.x * zoom));
+  const wanted = anchor === null ? top : canvas.h * 0.47 - anchor.y * zoom;
+  const y = Math.min(top, Math.max(canvas.h - PAD.bottom - plan.h * zoom, wanted));
   return { zoom, x: Math.round(x), y: Math.round(y) };
 }
