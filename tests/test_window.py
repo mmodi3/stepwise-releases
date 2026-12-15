@@ -363,7 +363,7 @@ def test_a_real_editor(page: Page, repo: Path) -> None:
     page.keyboard.press("Escape")
 
     # Uses, then a new name, also in the file that is not open.
-    code.click()
+    code.focus()  # it keeps its place; a click could land on a hover note
     page.keyboard.press(END)
     for _ in range(8):
         page.keyboard.press("ArrowLeft")
@@ -374,7 +374,7 @@ def test_a_real_editor(page: Page, repo: Path) -> None:
     expect(page.get_by_role("dialog", name="fields.py")).to_be_visible()
     page.get_by_role("dialog").get_by_role("button", name="Close").click()
     uses.get_by_role("button", name="Close").click()
-    code.click()
+    code.focus()
     page.keyboard.press(END)
     for _ in range(8):
         page.keyboard.press("ArrowLeft")
