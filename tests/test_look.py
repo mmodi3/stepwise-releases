@@ -4,12 +4,14 @@ STEPWISE_SHOTS=/tmp/look uv run pytest tests/test_look.py
 """
 
 import os
+import sys
 from pathlib import Path
 
 import pytest
 from playwright.sync_api import Page, expect
 
 import test_window
+from conftest import run_git
 from stepwise_app import inbox
 from test_window import begin, box, open_repo
 
@@ -71,14 +73,78 @@ def test_task(page: Page, repo: Path) -> None:
     side.get_by_role("button", name="Accept with my edits").click()
     page.wait_for_timeout(4000)
     both(page, "23-all-done")
-    page.get_by_role("button", name="Apply to my folder").click()
+    page.get_by_role("banner").get_by_role("button", name="Apply to my folder").click()
     both(page, "24-apply-dialog")
-    page.keyboard.press("Escape")
+    dialog = page.get_by_role("dialog")
+    dialog.get_by_role("button", name="Apply to my folder").click()
+    expect(dialog).to_contain_text("shout.py")
+    both(page, "24-apply-done")
+    dialog.get_by_role("button", name="Close").click()
+    expect(page.locator("#saved")).to_have_text("Applied to your folder")
+    both(page, "27-done-applied")
     page.get_by_role("button", name="Keyboard").click()
     both(page, "25-keys-dialog")
     page.keyboard.press("Escape")
-    page.get_by_role("link", name="Stepwise").click()
+    page.get_by_role("link", name="All tasks").click()
     both(page, "26-home-with-tasks")
+
+
+def test_plan_ready_and_a_decision(page: Page, repo: Path) -> None:
+    begin(page, repo, "Change the greeting to hello and add a shout")
+    expect(box(page, "greet")).to_contain_text("Planned")
+    both(page, "40-plan-ready")
+    page.get_by_role("link", name="All tasks").click()
+    open_repo(page, repo)  # its commands are confirmed now
+    page.get_by_label("What do you want to change?").fill("ask me")
+    page.get_by_role("button", name="Plan it").click()
+    expect(page.get_by_label("Step", exact=True)).to_contain_text("Hello or hey?")
+    both(page, "41-decision-waiting")
+
+
+def test_a_failed_check(page: Page, repo: Path) -> None:
+    # The check fails on the step and on every fix the agent tries.
+    probe = "import sys; t = open('app.py').read(); sys.exit('oops' in t or 'try' in t)"
+    begin(page, repo, "break it", f'"{sys.executable}" -c "{probe}"')
+    page.get_by_role("button", name="Start", exact=True).click()
+    side = page.get_by_label("Step", exact=True)
+    for _ in range(6):
+        if "check failed" in (box(page, "bad").get_attribute("aria-label") or ""):
+            break
+        accept = side.get_by_role("button", name="Accept")
+        if accept.count() and accept.is_enabled():
+            accept.click()
+        page.wait_for_timeout(1500)
+    expect(box(page, "bad")).to_have_attribute("aria-label", "Step 1, Break it, check failed")
+    both(page, "42-failed-check")
+
+
+def test_pull_request(page: Page, repo: Path, tmp_path: Path) -> None:
+    there = tmp_path / "there.git"
+    run_git(tmp_path, "init", "-q", "--bare", "-b", "main", str(there))
+    run_git(repo, "remote", "add", "origin", str(there))
+    run_git(repo, "config", "user.name", "Ann Example")
+    run_git(repo, "config", "user.email", "ann@localhost")
+    run_git(repo, "push", "-q", "origin", "main")
+    begin(page, repo, "Change the greeting to hello and add a shout")
+    page.get_by_role("button", name="Start", exact=True).click()
+    side = page.get_by_label("Step", exact=True)
+    expect(side.get_by_role("heading", name="Change the greeting")).to_be_visible()
+    side.get_by_role("button", name="Accept").click()
+    expect(side.get_by_role("heading", name="Add a shout")).to_be_visible()
+    side.get_by_role("button", name="Accept").click()
+    expect(box(page, "pr")).to_contain_text("Ready to make")
+    page.wait_for_timeout(5500)  # the undo toast goes
+    both(page, "43-done-with-a-remote")
+    box(page, "pr").click()
+    expect(side.get_by_label("Branch")).to_be_visible()
+    both(page, "44-pull-request")
+    side.get_by_label("Branch").fill("hello")
+    side.get_by_role("button", name="Make the branch").click()
+    expect(side.get_by_role("button", name="Push to origin")).to_be_visible()
+    both(page, "45-pull-request-branch")
+    side.get_by_role("button", name="Push to origin").click()
+    expect(side).to_contain_text("Pushed.")
+    both(page, "46-pull-request-pushed")
 
 
 def test_settings(page: Page) -> None:

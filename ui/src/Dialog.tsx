@@ -3,6 +3,8 @@ import { useEffect, useRef, type ReactNode } from "react";
 
 export function Dialog(props: {
   title: string;
+  /** One sentence under the title. */
+  lead?: ReactNode;
   onClose: () => void;
   children: ReactNode;
   wide?: boolean;
@@ -22,7 +24,10 @@ export function Dialog(props: {
       }}
       aria-label={props.title}
     >
-      <h2>{props.title}</h2>
+      <div className="dhead">
+        <h2>{props.title}</h2>
+        {props.lead && <p className="dim">{props.lead}</p>}
+      </div>
       {props.children}
     </dialog>
   );

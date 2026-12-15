@@ -293,7 +293,7 @@ function StopView(props: { stop: Stop; props: RailProps; turn: Set<string>; tabb
         <Station kind={station} size={station === "work" ? "normal" : "big"} />
         <button
           {...common}
-          className={`stepcard ${turn.has(step.id) ? "turn" : ""} ${bad ? "bad" : turn.has(step.id) ? "you" : "busy"} ${selected === step.id ? "sel" : ""}`}
+          className={`stepcard ${turn.has(step.id) ? "turn" : ""} ${bad ? "bad" : turn.has(step.id) ? "need" : "busy"} ${selected === step.id ? "sel" : ""}`}
         >
           <span className="cardtop">
             <span>{step.type === "code" ? `Code step ${number}` : kind}</span>

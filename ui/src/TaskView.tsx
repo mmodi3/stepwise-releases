@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { post, useAction, useLive } from "./api";
+import { get, post, useAction, useLive } from "./api";
 import { Chat } from "./Chat";
+import { countFiles, countLines, CountsView, tagOf } from "./counts";
 import { Dialog, Problem } from "./Dialog";
-import { Rail } from "./Rail";
-import { Station } from "./Station";
-import { CommandFields, nameOf } from "./Home";
+import { CommandFields, homely, nameOf } from "./Home";
+import { Brand, Icon } from "./Icon";
 import { Keys } from "./Keys";
+import { openSettings } from "./nav";
 import { Own } from "./Own";
 import { Panel } from "./Panel";
 import { AddStep, PlanMenu } from "./PlanMenu";
-import { ThemeButton } from "./theme";
-import type { Step, Task } from "./types";
+import { Rail } from "./Rail";
+import { Station } from "./Station";
+import type { Details, FileChange, Step, Task } from "./types";
 import { Whole } from "./Whole";
 import { savedWords, yourTurn } from "./words";
-import { Brand, Icon } from "./Icon";
 
 type Open = "" | "apply" | "commands" | "own" | "whole" | "keys" | "add" | "rest";
 
@@ -26,6 +27,16 @@ function headWords(turn: Step[]): string {
   return turn.length === 1 ? "1 step needs you" : `${turn.length} steps need you`;
 }
 
+/** Everything kept is in the person's folder already. */
+const isApplied = (task: Task) => !!task.applied && task.applied === task.head;
+
+/** The code steps that count, and how many of them are done. */
+function progress(task: Task) {
+  const code = task.steps.filter((step) => step.type === "code" && step.status !== "later");
+  const done = code.filter((step) => step.status === "done").length;
+  return { all: code.length, done, over: code.length > 0 && done === code.length };
+}
+
 export function TaskView({ id }: { id: string }) {
   const { task, output, lost, gone } = useLive(id);
   const [selected, setSelected] = useState<string | null>(null);
@@ -34,13 +45,14 @@ export function TaskView({ id }: { id: string }) {
   const [menu, setMenu] = useState<string | null>(null);
   const [open, setOpen] = useState<Open>("");
   const [go, setGo] = useState(0);
-  // A box the person opened stays open. Otherwise the next thing to do opens by itself.
+  // A step the person opened stays open. Otherwise the next thing to do opens by itself.
   const chosen = useRef(false);
 
   const turn = task ? yourTurn(task) : [];
-  const next = turn[0]?.id ?? null;
+  const first = task && !task.started ? task.steps.find((step) => step.type === "code") : undefined;
+  const next = turn[0]?.id ?? first?.id ?? null;
   useEffect(() => {
-    if (next && !chosen.current) setSelected(next);
+    if (!chosen.current) setSelected(next);
   }, [next]);
 
   const select = useCallback((box: string) => {
@@ -89,12 +101,12 @@ export function TaskView({ id }: { id: string }) {
   if (gone || !task)
     return (
       <div className="home">
-        <header className="top">
-          <a href="#/">
+        <header className="top pywebview-drag-region">
+          <a href="#/" className="brandlink">
             <Brand />
           </a>
         </header>
-        <main>
+        <main className="first">
           {gone ? (
             <p className="note bad">
               {gone} <a href="#/">Back to the start</a>
@@ -111,14 +123,15 @@ export function TaskView({ id }: { id: string }) {
   const menuStep = task.steps.find((box) => box.id === menu);
   const close = () => setOpen("");
   return (
-    <div className="task">
-      <Top task={task} onOpen={setOpen} />
+    <div className={`task ${wide ? "is-wide" : ""}`}>
+      <Top task={task} lost={lost} onOpen={setOpen} />
       {lost && (
-        <p className="note bad" role="alert">
-          Stepwise has closed or is not answering. Open it again.
+        <p className="note bad with lostnote" role="alert">
+          <Station kind="fail" />
+          <span>Stepwise has closed or is not answering. Open it again.</span>
         </p>
       )}
-      <div className="body">
+      <div className="body" inert={lost}>
         <Chat
           task={task}
           line={line ?? step?.line ?? null}
@@ -129,7 +142,11 @@ export function TaskView({ id }: { id: string }) {
         <section className="graph" aria-label="Graph">
           <div className="colhead">
             {turn.length ? (
-              <button className={turn[0]?.status === "failed" ? "failing" : "you"} onClick={jump}>
+              <button
+                className={turn[0]?.status === "failed" ? "failing" : "you"}
+                aria-keyshortcuts="N"
+                onClick={jump}
+              >
                 {headWords(turn)}
               </button>
             ) : (
@@ -170,31 +187,21 @@ export function TaskView({ id }: { id: string }) {
             {task.can_undo_plan && <UndoPlan task={task.id} />}
           </div>
         </section>
-        <aside className={`side ${wide ? "wide" : ""}`} aria-label="Step">
+        <aside className="side" aria-label="Step">
           {step ? (
-            <>
-              <button
-                className="quiet widen"
-                aria-pressed={wide}
-                title={wide ? "Make this smaller" : "Make this wider"}
-                aria-label={wide ? "Make this smaller" : "Make this wider"}
-                onClick={() => setWide(!wide)}
-              >
-                <Icon name={wide ? "narrow" : "widen"} />
-              </button>
-              <Panel
-                key={step.id}
-                task={task}
-                step={step}
-                output={output}
-                onShowLine={() => setLine(step.line)}
-                onSelect={select}
-                onDone={done}
-                onWide={setWide}
-              />
-            </>
+            <Panel
+              key={step.id}
+              task={task}
+              step={step}
+              output={output}
+              wide={wide}
+              onShowLine={() => setLine(step.line)}
+              onSelect={select}
+              onDone={done}
+              onWide={setWide}
+            />
           ) : (
-            <Summary task={task} onSelect={select} onOpen={setOpen} />
+            <Summary task={task} wide={wide} onWide={setWide} onSelect={select} onOpen={setOpen} />
           )}
         </aside>
       </div>
@@ -218,6 +225,7 @@ function UndoPlan({ task }: { task: string }) {
       disabled={busy}
       onClick={() => void run(() => post(`tasks/${task}/plan/undo`))}
     >
+      <Icon name="undo" />
       Undo plan edit
     </button>
   );
@@ -306,102 +314,280 @@ function UndoBar({ task }: { task: Task }) {
   );
 }
 
-/** The last two parts of a path; the whole of it stays in the title. */
-const tail = (path: string) => {
-  const parts = path.split(/[\\/]/).filter(Boolean);
-  return parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : path;
-};
+/** The whole change as it stands in the safe copy, file by file. */
+function useWhole(task: Task) {
+  const [files, setFiles] = useState<FileChange[] | null>(null);
+  useEffect(() => {
+    let old = false;
+    get<{ files: FileChange[] }>(`tasks/${task.id}/whole`).then(
+      (found) => !old && setFiles(found.files),
+      () => !old && setFiles(null),
+    );
+    return () => {
+      old = true;
+    };
+  }, [task.id, task.seq]);
+  return files;
+}
 
-function Summary(props: { task: Task; onSelect: (id: string) => void; onOpen: (open: Open) => void }) {
+function FileList({ files }: { files: FileChange[] }) {
+  return (
+    <ul className="filelist">
+      {files.map((file) => (
+        <li key={file.path}>
+          <span className="fname clip">{file.path}</span>
+          <span className="tag">{tagOf(file)}</span>
+          <CountsView counts={countLines(file.old, file.new)} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The panel when no step is open: what is left to do, or the finish line. */
+function Summary(props: {
+  task: Task;
+  wide: boolean;
+  onWide: (wide: boolean) => void;
+  onSelect: (id: string) => void;
+  onOpen: (open: Open) => void;
+}) {
   const { task } = props;
-  const turn = yourTurn(task);
-  const code = task.steps.filter((step) => step.type === "code" && step.status !== "later");
-  const over = code.length > 0 && code.every((step) => step.status === "done");
-  const decisions = task.steps.filter((step) => step.type === "decision").length;
-  const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-  const plan = code.length
-    ? [count(code.length, "code step"), decisions ? count(decisions, "decision") : ""]
-        .filter(Boolean)
-        .join(", ")
-    : "";
+  const { over } = progress(task);
+  if (!over)
+    return (
+      <div className="empty">
+        <h2>Select a step to see what is in it</h2>
+        <p>
+          {!task.steps.some((step) => step.type === "code")
+            ? "Steps appear here as you chat."
+            : task.started
+              ? "Nothing needs you now. The next step that does opens here by itself."
+              : "Nothing has been written. Starting lets Claude Code write step 1 for you to review."}
+        </p>
+      </div>
+    );
+  return <Finished {...props} />;
+}
+
+function Finished(props: {
+  task: Task;
+  wide: boolean;
+  onWide: (wide: boolean) => void;
+  onSelect: (id: string) => void;
+  onOpen: (open: Open) => void;
+}) {
+  const { task } = props;
+  const files = useWhole(task);
+  const [check, setCheck] = useState<Details | null>(null);
+  useEffect(() => {
+    let old = false;
+    get<Details>(`tasks/${task.id}/steps/check`).then(
+      (found) => !old && setCheck(found),
+      () => undefined,
+    );
+    return () => {
+      old = true;
+    };
+  }, [task.id, task.seq]);
+  const applied = isApplied(task);
+  const failing = task.saved === "failing";
+  const passed = task.saved === "ready";
+  const canApply = !applied && (task.can_apply || task.can_apply_anyway);
+  const pr = task.steps.find((step) => step.type === "pr");
+  const prRow = pr && (
+    <li>
+      <button className="item" onClick={() => props.onSelect(pr.id)}>
+        <Icon name="branch" />
+        <span className="two">
+          <b>Pull request</b>
+          <span>
+            {pr.status === "done"
+              ? "The branch is made. Push it or run your review command from here."
+              : "Make a branch in your repo. Nothing is pushed until you press it."}
+          </span>
+        </span>
+        <span className="go-mark">
+          <Icon name="chev" />
+        </span>
+      </button>
+    </li>
+  );
   return (
     <>
-      <h2>
-        {turn.length
-          ? "Your turn"
-          : over
-            ? "All steps are done"
-            : code.length && !task.started
-              ? "Plan ready"
-              : "Nothing needs you"}
-      </h2>
-      {turn.map((step) => (
-        <button key={step.id} onClick={() => props.onSelect(step.id)}>
-          {step.title}
-        </button>
-      ))}
-      {!turn.length && over && (
-        <>
-          <p className="dim">Look at it whole, apply it to your folder, or ask for more.</p>
-          <button onClick={() => props.onOpen("whole")}>Review the whole change</button>
-          <button onClick={() => props.onSelect("pr")}>Pull request</button>
-        </>
-      )}
-      {!turn.length && !over && plan && <p className="dim">{plan}.</p>}
-      {!turn.length && !over && <p className="dim">Choose a box to see what is in it.</p>}
-      <p className="dim" title={task.copy_path}>
-        Safe copy: <code>{tail(task.copy_path)}</code>
-      </p>
+      <div className="phead">
+        <div className="kindrow">
+          <span>The whole change</span>
+          <span className="space" />
+          <button
+            className="quiet icon"
+            aria-pressed={props.wide}
+            title={props.wide ? "Make this smaller" : "Make this wider"}
+            aria-label={props.wide ? "Make this smaller" : "Make this wider"}
+            onClick={() => props.onWide(!props.wide)}
+          >
+            <Icon name={props.wide ? "narrow" : "widen"} />
+          </button>
+        </div>
+        <h2 className="ptitle">All steps are done</h2>
+        <div className="statrow">
+          <Station kind={failing ? "fail" : passed || !task.check ? "done" : "work"} />
+          <span className={failing ? "tone-fail" : "tone-pass"}>
+            {failing ? "Check fails" : task.check ? "Built and passed" : "Saved, not checked"}
+          </span>
+          <span className="sub">
+            {applied
+              ? "In your folder too. No commit was made."
+              : failing
+                ? "The last good version is kept."
+                : "In the safe copy. Your folder changes when you press Apply to my folder."}
+          </span>
+        </div>
+      </div>
+      <div className="pbody">
+        {files && files.length > 0 && (
+          <>
+            <div className="filesum">
+              <h3>{count(files.length, "file")} changed</h3>
+              <CountsView counts={countFiles(files)} />
+            </div>
+            <FileList files={files} />
+          </>
+        )}
+        {task.check && check?.output && (
+          <>
+            <div className="filesum">
+              <h3>Last check</h3>
+              <span className="small dim">Build and test, on the whole change</span>
+            </div>
+            <section className="diff outcheck">
+              <div className="fh">
+                <span className="clip">{task.check}</span>
+                <span className={`cnt ${failing ? "fail-t" : "pass-t"}`}>
+                  {failing ? "failed" : "passed"}
+                </span>
+              </div>
+              <pre className="output">{check.output}</pre>
+            </section>
+          </>
+        )}
+        <div className="filesum">
+          <h3>What next</h3>
+        </div>
+        <ul className="group whatnext">
+          {applied && (
+            <li className="item done-row">
+              <Station kind="done" />
+              <span className="two">
+                <b>Applied to {homely(task.repo)}</b>
+                <span>No commit was made. Your folder has every step.</span>
+              </span>
+            </li>
+          )}
+          {applied && prRow}
+          <li>
+            <button className="item" onClick={() => props.onOpen("whole")}>
+              <Icon name="eye" />
+              <span className="two">
+                <b>Review the whole change</b>
+                <span>Every file as one diff, with a summary you can copy for a commit.</span>
+              </span>
+              <span className="go-mark">
+                <Icon name="chev" />
+              </span>
+            </button>
+          </li>
+          {!applied && prRow}
+        </ul>
+      </div>
+      <div className="actions">
+        <p className="what">
+          {canApply
+            ? `Apply writes the ${failing ? "last good version" : "finished change"} into ${nameOf(task.repo)}. Your own edits are never overwritten.`
+            : applied
+              ? "Your folder has every step. Make a pull request when you want."
+              : "Nothing is ready to apply yet."}
+        </p>
+        <div className="btns">
+          <button className="large" onClick={() => props.onOpen("whole")}>
+            Review the whole change
+          </button>
+          <span className="space" />
+          {canApply ? (
+            <button className="go large wide-default" onClick={() => props.onOpen("apply")}>
+              {task.can_apply_anyway && task.can_apply ? "Apply the last good version" : "Apply to my folder"}
+              <kbd aria-hidden="true">↩</kbd>
+            </button>
+          ) : (
+            pr &&
+            applied && (
+              <button className="primary large wide-default" onClick={() => props.onSelect(pr.id)}>
+                Make a pull request
+              </button>
+            )
+          )}
+        </div>
+      </div>
     </>
   );
 }
 
-function Top({ task, onOpen }: { task: Task; onOpen: (open: Open) => void }) {
+function Top({ task, lost, onOpen }: { task: Task; lost: boolean; onOpen: (open: Open) => void }) {
   const { words, station } = savedWords(task);
   const { busy, error, run } = useAction();
   const auto = (on: boolean) => run(() => post(`tasks/${task.id}/auto`, { auto: on }));
   const waiting = task.steps.some((step) => step.status === "waiting" && step.type === "code");
+  const { all, done, over } = progress(task);
+  const applied = isApplied(task);
+  const can = !applied && !lost && (task.can_apply || task.can_apply_anyway);
+  const label = over || !done ? "Apply to my folder" : `Apply ${done} of ${count(all, "step")}`;
   return (
-    <header className="top">
-      <a href="#/" title="All tasks">
-        <Brand />
+    <header className="top pywebview-drag-region">
+      <a href="#/" className="button quiet icon" aria-label="All tasks" title="All tasks">
+        <Icon name="back" />
       </a>
-      <span className="dim title">
-        {nameOf(task.repo)} / {task.title}
+      <span className="crumb" title={`${task.repo}\n${task.title}`}>
+        <b className="repo">{nameOf(task.repo)}</b>
+        <span className="sep">/</span>
+        <span className="taskname">{task.title}</span>
       </span>
-      <span className="space" />
-      {error && <span className="error">{error}</span>}
-      <span className="saved" aria-live="polite" id="saved">
+      {error && <span className="error clip">{error}</span>}
+      <span className="saved" aria-live="polite" id="saved" title={words}>
         <Station kind={station} size="tiny" />
-        {words}
+        <span className="savedwords">{words}</span>
       </span>
-      <button className="quiet" title="Keyboard (?)" aria-label="Keyboard" onClick={() => onOpen("keys")}>
-        <Icon name="keys" />
-      </button>
-      <button className="quiet" title="Commands" aria-label="Commands" onClick={() => onOpen("commands")}>
-        <Icon name="gear" />
-      </button>
+      <span className="rule" />
       <span className="seg" role="group" aria-label="How code is accepted">
-        <button aria-pressed={!task.auto} disabled={busy} onClick={() => void auto(false)}>
+        <button aria-pressed={!task.auto} disabled={busy || lost} onClick={() => void auto(false)}>
           Approve each step
         </button>
         <button
           aria-pressed={task.auto}
-          disabled={busy}
+          disabled={busy || lost}
           title="New code is written and run in the safe copy without asking. Commands still ask."
           onClick={() => (waiting && !task.auto ? onOpen("rest") : void auto(true))}
         >
           Automatic
         </button>
       </span>
-      <button
-        className="go"
-        disabled={!task.can_apply && !task.can_apply_anyway}
-        onClick={() => onOpen("apply")}
-      >
-        Apply to my folder
+      <button className="quiet icon" title="Keyboard (?)" aria-label="Keyboard" onClick={() => onOpen("keys")}>
+        <Icon name="keys" />
       </button>
-      <ThemeButton />
+      <button
+        className="quiet icon"
+        title="Commands"
+        aria-label="Commands"
+        disabled={lost}
+        onClick={() => onOpen("commands")}
+      >
+        <Icon name="term" />
+      </button>
+      <button className="quiet icon" title="Settings" aria-label="Settings" onClick={openSettings}>
+        <Icon name="gear" />
+      </button>
+      <button disabled={!can} onClick={() => onOpen("apply")}>
+        {task.can_apply_anyway && task.can_apply && over ? "Apply the last good version" : label}
+      </button>
     </header>
   );
 }
@@ -413,69 +599,144 @@ function Rest({ task, onClose }: { task: Task; onClose: () => void }) {
     if (await run(() => post(`tasks/${task.id}/${what}`, body))) onClose();
   };
   return (
-    <Dialog title="Automatic" onClose={onClose}>
-      <p>
-        New code is written and run in the safe copy without asking. Commands still ask. Sending a
-        step back turns this off.
-      </p>
-      <p>Waiting now: {waiting.map((step) => step.title).join(", ")}</p>
+    <Dialog
+      title="Automatic"
+      lead="New code is written and run in the safe copy without asking. Commands still ask. Sending a step back turns this off."
+      onClose={onClose}
+    >
+      <div className="note you with">
+        <Station kind="you" />
+        <div>
+          <b className="strong">Waiting now:</b> {waiting.map((step) => step.title).join(", ")}
+        </div>
+      </div>
       <Problem text={error} />
-      <div className="row">
-        <button className="go" disabled={busy} onClick={() => void act("accept_rest", {})}>
-          Accept these and the rest
+      <div className="dfoot">
+        <button className="large" onClick={onClose}>
+          Cancel
         </button>
-        <button disabled={busy} onClick={() => void act("auto", { auto: true })}>
+        <span className="space" />
+        <button className="large" disabled={busy} onClick={() => void act("auto", { auto: true })}>
           Only what comes next
         </button>
-        <button onClick={onClose}>Cancel</button>
+        <button
+          className="go large"
+          autoFocus
+          disabled={busy}
+          onClick={() => void act("accept_rest", {})}
+        >
+          Accept these and the rest
+        </button>
       </div>
     </Dialog>
   );
 }
 
+/** The apply was refused because the person's own files are in the way. */
+const isBlocked = (error: string) => /so nothing was changed/.test(error);
+
 function Apply({ task, onClose }: { task: Task; onClose: () => void }) {
   const { busy, error, run } = useAction();
   const [paths, setPaths] = useState<string[] | null>(null);
+  const files = useWhole(task);
   const apply = (anyway: boolean) =>
     run(async () => {
       const done = await post<{ paths: string[] }>(`tasks/${task.id}/apply`, { anyway });
       setPaths(done.paths);
     });
+  const lastGood = task.can_apply_anyway && task.can_apply;
   return (
-    <Dialog title="Apply to my folder" onClose={onClose}>
+    <Dialog
+      title="Apply to my folder"
+      lead={
+        paths ? null : (
+          <>
+            Writes the {lastGood ? "last good version" : "finished change"} from the safe copy into{" "}
+            <code title={task.repo}>{homely(task.repo)}</code>.
+          </>
+        )
+      }
+      onClose={onClose}
+    >
       {paths ? (
+        <div className="note ok with" role="status">
+          <Station kind="done" />
+          <div>
+            Done. These files changed in your folder:
+            <ul className="plainlist">
+              {paths.map((path) => (
+                <li key={path}>
+                  <code>{path}</code>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      ) : (
         <>
-          <p>Done. These files changed in your folder:</p>
-          <ul>
-            {paths.map((path) => (
-              <li key={path}>
-                <code>{path}</code>
-              </li>
-            ))}
+          {files && files.length > 0 && <FileList files={files} />}
+          {task.check && task.can_apply_anyway && (
+            <p className="note bad with">
+              <Station kind="fail" />
+              <span>The newest version has not passed its check.</span>
+            </p>
+          )}
+          <ul className="facts">
+            <li>
+              <Icon name="shield" />
+              <span>Your own edits are never overwritten. If one is in the way, nothing is applied.</span>
+            </li>
+            <li>
+              <Icon name="branch" />
+              <span>No commit is made and nothing is pushed.</span>
+            </li>
           </ul>
         </>
-      ) : (
-        <p title={task.repo}>
-          Writes the finished change into <code>{nameOf(task.repo)}</code>. Your own edits are never
-          overwritten. If one is in the way, nothing is applied.
-        </p>
       )}
-      {!paths && task.check && task.can_apply_anyway && (
-        <p className="note">The newest version has not passed its check.</p>
+      {error && !paths && (
+        <div className="note bad with" role="alert">
+          <Station kind="fail" />
+          <div className="grow">
+            {isBlocked(error) ? (
+              <>
+                <b className="strong">Nothing was applied.</b> Your own edits are in the way.
+                Commit or stash them, then try again.
+                <details className="more-detail">
+                  <summary>What git said</summary>
+                  <pre>{error}</pre>
+                </details>
+              </>
+            ) : (
+              <Problem text={error} />
+            )}
+          </div>
+        </div>
       )}
-      <Problem text={error} />
-      <div className="row">
-        {!paths && task.can_apply && (
-          <button className="go" disabled={busy} onClick={() => void apply(false)}>
-            {task.can_apply_anyway ? "Apply the last good version" : "Apply to my folder"}
-          </button>
-        )}
+      <div className="dfoot">
         {!paths && task.can_apply_anyway && (
-          <button disabled={busy} onClick={() => void apply(true)}>
+          <button className="large danger" disabled={busy} onClick={() => void apply(true)}>
             Apply the newest anyway
           </button>
         )}
-        <button onClick={onClose}>{paths ? "Close" : "Cancel"}</button>
+        <span className="space" />
+        {paths ? (
+          <button className="large primary" autoFocus onClick={onClose}>
+            Close
+          </button>
+        ) : (
+          <>
+            <button className="large" onClick={onClose}>
+              Cancel
+              <kbd aria-hidden="true">esc</kbd>
+            </button>
+            {task.can_apply && (
+              <button className="go large" autoFocus disabled={busy} onClick={() => void apply(false)}>
+                {error ? "Try again" : lastGood ? "Apply the last good version" : "Apply to my folder"}
+                <kbd aria-hidden="true">↩</kbd>
+              </button>
+            )}
+          </>
+        )}
       </div>
     </Dialog>
   );
@@ -486,7 +747,11 @@ function Commands({ task, onClose }: { task: Task; onClose: () => void }) {
   const [setup, setSetup] = useState(task.setup);
   const [check, setCheck] = useState(task.check);
   return (
-    <Dialog title="Commands" onClose={onClose}>
+    <Dialog
+      title="Commands"
+      lead="Stepwise runs these in the safe copy. They run your code."
+      onClose={onClose}
+    >
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -503,12 +768,12 @@ function Commands({ task, onClose }: { task: Task; onClose: () => void }) {
           onCheck={setCheck}
         />
         <Problem text={error} />
-        <div className="row">
-          <button className="go" disabled={busy}>
-            Use these
-          </button>
-          <button type="button" onClick={onClose}>
+        <div className="dfoot">
+          <button type="button" className="large" onClick={onClose}>
             Cancel
+          </button>
+          <button className="primary large" disabled={busy}>
+            Use these
           </button>
         </div>
       </form>

@@ -81,9 +81,10 @@ export function Editors(props: {
       })}
       {peeked && (
         <div className="peek" role="dialog" aria-label={peeked.title}>
-          <div className="path">
-            <code>{peeked.title}</code>
-            <span className="dim">Read only</span>
+          <div className="fh">
+            <span className="fname clip">{peeked.title}</span>
+            <span className="tag">Read only</span>
+            <span className="space" />
             <button className="quiet" autoFocus onClick={() => setPeeked(null)}>
               Close
             </button>

@@ -78,7 +78,7 @@ export function statusOf(step: Step, task: Task, long = false): { words: string;
       if (step.type === "pr")
         return { words: task.pr?.pushed ? "Pushed" : "Branch made", tone: "pass" };
       if (step.type === "decision")
-        return { words: step.options.length || long ? step.answer : "Decided for you", tone: "dim" };
+        return { words: step.options.length || step.question || long ? step.answer : "Decided for you", tone: "dim" };
       if (step.type === "check")
         return { words: task.check ? (long ? "Built and passed" : "Passed") : "Done", tone: long ? "pass" : "dim" };
       if (step.result === "failed") return { words: "Kept, check fails", tone: "fail" };
@@ -94,7 +94,7 @@ export function statusOf(step: Step, task: Task, long = false): { words: string;
       if (step.type === "pr") return { words: task.can_pull ? "When you want" : "", tone: "dim" };
       if (step.type === "check") return { words: "After the steps", tone: "dim" };
       if (step.type === "decision")
-        return { words: step.options.length ? step.answer : "Decided for you", tone: "dim" };
+        return { words: step.options.length || step.question ? step.answer : "Decided for you", tone: "dim" };
       if (step.cause === "changed") return { words: "Back to the plan", tone: "dim" };
       if (!task.started) return { words: "Planned", tone: "dim" };
       if (!step.open) return { words: waitsFor(step, task), tone: "dim" };

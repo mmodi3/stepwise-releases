@@ -1,44 +1,127 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { get, post, useAction } from "./api";
+import { countFiles, CountsView } from "./counts";
 import { Problem } from "./Dialog";
 import { Editors } from "./Editors";
+import { Icon, type IconName } from "./Icon";
 import { Note } from "./Note";
 import { Pull } from "./Pull";
+import { Station } from "./Station";
 import type { Details, Edits, FileChange, Step, Task } from "./types";
-import { numberOf, statusOf, TYPE_NAMES } from "./words";
+import {
+  numberOf,
+  PHASE_NAMES,
+  phaseStates,
+  stationOf,
+  statusOf,
+  TYPE_NAMES,
+  yourTurn,
+} from "./words";
 
 export type PanelProps = {
   task: Task;
   step: Step;
   output: string;
+  wide: boolean;
   onShowLine: () => void;
   onSelect: (id: string) => void;
   onDone: () => void;
   onWide: (wide: boolean) => void;
 };
 
+const KIND_ICONS: Record<Step["type"], IconName> = {
+  goal: "chev",
+  decision: "branch",
+  command: "term",
+  code: "code",
+  check: "term",
+  pr: "branch",
+};
+
+/** What a step's kind and place are called at the top of the panel. */
+function kindOf(step: Step, task: Task): string {
+  if (step.type === "code") {
+    const all = task.steps.filter((other) => other.type === "code").length;
+    return `Code step ${numberOf(step, task).trim()} of ${all}`;
+  }
+  if (step.type === "check") return "The whole change";
+  return TYPE_NAMES[step.type];
+}
+
+/** One plain sentence beside the status: what it means for the person. */
+function sentenceOf(step: Step, task: Task): string {
+  const first = task.steps.find((other) => other.type === "code")?.id === step.id;
+  switch (step.status) {
+    case "waiting":
+      if (step.type === "decision") return "One press answers.";
+      if (step.type === "command") return "Nothing runs until you say so.";
+      if (step.type === "pr") return "Nothing is sent until you press it.";
+      return "Nothing is kept until you accept.";
+    case "failed":
+      return step.type === "command" ? "" : "";
+    case "planned":
+      if (step.type === "code" && !task.started)
+        return first
+          ? "Start lets Claude Code write step 1. Nothing is written to your folder."
+          : "Claude Code writes this after the steps before it.";
+      return "";
+    case "done":
+      if (step.type === "code") return "In the safe copy.";
+      return "";
+    default:
+      return "";
+  }
+}
+
 export function Panel(props: PanelProps) {
   const { task, step } = props;
-  const { words, tone } = statusOf(step, task);
+  const turn = new Set(yourTurn(task).map((one) => one.id));
+  const { words, tone } = statusOf(step, task, true);
+  const station = stationOf(step, task, turn);
+  const sentence = sentenceOf(step, task);
+  const phases = step.type === "code" || step.type === "command" ? phaseStates(step) : [];
   return (
     <>
-      <div className="head">
-        <span className={`kind ${step.type}`}>{TYPE_NAMES[step.type]}</span>
-        {step.mine && <span className="dim">Yours</span>}
-        {step.pasted && <span className="dim">From your plan</span>}
-        {step.label && <span className="tag">{step.label}</span>}
-        <button className="link" onClick={props.onShowLine}>
-          Show in chat
-        </button>
+      <div className="phead">
+        <div className="kindrow">
+          <Icon name={KIND_ICONS[step.type]} />
+          <span>{kindOf(step, task)}</span>
+          {step.mine && <span className="tag">Yours</span>}
+          {step.pasted && <span className="tag">From your plan</span>}
+          {step.label && <span className="tag">{step.label}</span>}
+          <span className="space" />
+          {phases.length > 0 && (
+            <span className="phases" aria-label="Phases">
+              {phases.map(({ phase, state }) => (
+                <span
+                  key={phase}
+                  className={`${state} ${state === "now" && station === "fail" ? "bad" : ""}`}
+                  title={`${PHASE_NAMES[phase]}: ${state}`}
+                >
+                  {PHASE_NAMES[phase]}
+                </span>
+              ))}
+            </span>
+          )}
+          <button
+            className="quiet icon"
+            aria-pressed={props.wide}
+            title={props.wide ? "Make this smaller" : "Make this wider"}
+            aria-label={props.wide ? "Make this smaller" : "Make this wider"}
+            onClick={() => props.onWide(!props.wide)}
+          >
+            <Icon name={props.wide ? "narrow" : "widen"} />
+          </button>
+        </div>
+        <h2 className="ptitle">{step.title}</h2>
+        {words && (
+          <div className="statrow">
+            <Station kind={station} />
+            <span className={`tone-${tone}`}>{words}</span>
+            {sentence && <span className="sub">{sentence}</span>}
+          </div>
+        )}
       </div>
-      <h2>
-        {numberOf(step, task)}
-        {step.title}
-      </h2>
-      {words && step.type !== "decision" && (
-        <div className={words === "Your turn" ? "dim" : tone}>{words}</div>
-      )}
-      {step.why && <p className="dim">{step.why}</p>}
       <Body {...props} />
     </>
   );
@@ -55,9 +138,17 @@ function Body(props: PanelProps) {
     case "check":
       return <CheckBody {...props} />;
     case "pr":
-      return <Pull task={props.task} onSelect={props.onSelect} />;
+      return (
+        <div className="pbody">
+          <Pull task={props.task} onSelect={props.onSelect} />
+        </div>
+      );
     default:
-      return <p className="plain">{props.step.note}</p>;
+      return (
+        <div className="pbody">
+          <p className="plain desc">{props.step.note}</p>
+        </div>
+      );
   }
 }
 
@@ -86,20 +177,30 @@ function useDetails(task: Task, step: Step) {
   return { details: details?.id === step.id ? details : null, error };
 }
 
-function Output({ title, text }: { title: string; text: string }) {
-  return text ? (
-    <>
-      <h3>{title}</h3>
+/** Output of a run: a block with its command, or a title over it. */
+export function Output(props: { title: string; text: string; open?: boolean; bad?: boolean }) {
+  if (!props.text) return null;
+  return (
+    <details className={`outblock ${props.bad ? "bad" : ""}`} open={props.open ?? true}>
+      <summary>{props.title}</summary>
       <pre className="output" tabIndex={0}>
-        {text}
+        {props.text}
       </pre>
-    </>
-  ) : null;
+    </details>
+  );
 }
 
-function Foot({ children }: { children: ReactNode }) {
-  return <div className="foot row">{children}</div>;
+/** The bar at the foot of the panel: what the default does, then the buttons, default last. */
+function ActionBar({ what, children }: { what?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="actions">
+      {what && <p className="what">{what}</p>}
+      <div className="btns">{children}</div>
+    </div>
+  );
 }
+
+const Kbd = ({ children }: { children: string }) => <kbd aria-hidden="true">{children}</kbd>;
 
 function DecisionBody(props: PanelProps) {
   const { task, step, onDone } = props;
@@ -116,22 +217,38 @@ function DecisionBody(props: PanelProps) {
       onDone();
     }
   };
+  const asking = open || changing;
   return (
     <>
-      {step.question && <p className="plain question">{step.question}</p>}
-      {step.answer && <p className="plain">{step.answer}</p>}
-      {step.note && <p className="plain dim">{step.note}</p>}
-      {(open || changing) && (
-        <>
-          <div className="answers">
+      <div className="pbody">
+        {step.question && <p className="plain question">{step.question}</p>}
+        {step.answer && !open && (
+          <p className="plain answer">
+            <Station kind="forkd" size="tiny" />
+            {step.answer}
+          </p>
+        )}
+        {step.note && <p className="plain dim desc">{step.note}</p>}
+        {asking && step.options.length > 0 && (
+          <div className="answers" role="group" aria-label="Answers">
             {step.options.map((option) => (
-              <button key={option} disabled={busy} onClick={() => void answer(option)}>
+              <button key={option} className="large" disabled={busy} onClick={() => void answer(option)}>
                 {option}
               </button>
             ))}
           </div>
+        )}
+        <Problem text={error} />
+        {isRoot && <RedoSummary {...props} details={details} />}
+      </div>
+      {isRoot ? (
+        <ActionBar what="Accept keeps your answer and everything it changed, if the check passes.">
+          <RedoButtons task={task} count={details?.caused.length ?? 0} onDone={onDone} />
+        </ActionBar>
+      ) : asking ? (
+        <ActionBar>
           <form
-            className="wide"
+            className="answerform"
             onSubmit={(event) => {
               event.preventDefault();
               if (text.trim()) void answer(text);
@@ -144,32 +261,27 @@ function DecisionBody(props: PanelProps) {
               value={text}
               onChange={(event) => setText(event.target.value)}
             />
-            <div className="row">
-              <button className="go" disabled={busy || !text.trim()}>
-                {open ? "Answer" : "Change the answer"}
-              </button>
+            <div className="btns">
               {changing && (
-                <button type="button" onClick={() => setChanging(false)}>
+                <button type="button" className="large" onClick={() => setChanging(false)}>
                   Cancel
                 </button>
               )}
+              <span className="space" />
+              <button className="primary large" disabled={busy || !text.trim()}>
+                {open ? "Answer" : "Change the answer"}
+              </button>
             </div>
           </form>
-        </>
-      )}
-      {step.status === "done" && !changing && (
-        <div className="row">
-          <button onClick={() => setChanging(true)}>Change this decision</button>
-        </div>
-      )}
-      <Problem text={error} />
-      {isRoot && (
-        <>
-          <RedoSummary {...props} details={details} />
-          <Foot>
-            <RedoButtons task={task} count={details?.caused.length ?? 0} onDone={onDone} />
-          </Foot>
-        </>
+        </ActionBar>
+      ) : (
+        step.status === "done" && (
+          <ActionBar what="Changing it updates the steps it drives. Nothing is kept until you accept.">
+            <button className="large" onClick={() => setChanging(true)}>
+              Change this decision
+            </button>
+          </ActionBar>
+        )
       )}
     </>
   );
@@ -181,27 +293,39 @@ function CommandBody({ task, step, output, onDone }: PanelProps) {
   const act = async (what: string, body?: object) => {
     if (await run(() => post(`tasks/${task.id}/steps/${step.id}/${what}`, body))) onDone();
   };
+  const ask = (text: string) =>
+    void run(() => post(`tasks/${task.id}/message`, { text, step: step.id }));
   const running = step.status === "working";
   return (
     <>
-      <p className="plain">{step.note}</p>
-      <pre className="output">{step.command}</pre>
-      <p className="dim">Runs in the safe copy. Files it changes come back for you to review.</p>
-      <Output title="Output" text={running ? output : (details?.output ?? "")} />
-      <Problem text={error} />
+      <div className="pbody">
+        {step.note && <p className="plain desc">{step.note}</p>}
+        <pre className="command">{step.command}</pre>
+        <p className="dim">Runs in the safe copy. Files it changes come back for you to review.</p>
+        <Output
+          title={running ? "Output so far" : "Output"}
+          text={running ? output : (details?.output ?? "")}
+          bad={step.status === "failed"}
+        />
+        <Problem text={error} />
+      </div>
       {step.status === "waiting" && (
-        <Foot>
-          <button className="go" id="accept" disabled={busy} onClick={() => void act("allow")}>
+        <ActionBar what="Run it runs this command in the safe copy. Your folder is not touched.">
+          <Note open="Decline" id="reject" send="Decline" busy={busy} onSend={(text) => void act("decline", { text })} />
+          <Note
+            open="Ask about this step"
+            id="talk"
+            send="Ask"
+            quiet
+            hint="A question or a wish. It decides nothing."
+            busy={busy}
+            onSend={ask}
+          />
+          <span className="space" />
+          <button className="primary large wide-default" id="accept" disabled={busy} onClick={() => void act("allow")}>
             Run it
           </button>
-          <Note
-            open="Decline"
-            id="reject"
-            send="Decline"
-            busy={busy}
-            onSend={(text) => void act("decline", { text })}
-          />
-        </Foot>
+        </ActionBar>
       )}
     </>
   );
@@ -210,14 +334,15 @@ function CommandBody({ task, step, output, onDone }: PanelProps) {
 function CheckBody({ task, step, output }: PanelProps) {
   const { details } = useDetails(task, step);
   return (
-    <>
-      {step.note && <p>{step.note}</p>}
-      {step.command && <pre className="output">{step.command}</pre>}
+    <div className="pbody">
+      {step.note && <p className="desc">{step.note}</p>}
+      {step.command && <pre className="command">{step.command}</pre>}
       <Output
         title={task.building ? task.building : "Last output"}
         text={task.building ? output : (details?.output ?? "")}
+        bad={step.status === "failed"}
       />
-    </>
+    </div>
   );
 }
 
@@ -285,6 +410,21 @@ function useDraft(task: string, step: string, details: Details | null, base: Fil
   };
 }
 
+/** "Accept writes this to the safe copy and runs <check>." */
+function AcceptSentence({ task, what = "Accept" }: { task: Task; what?: string }) {
+  return task.check ? (
+    <>
+      {what} writes this to the safe copy and runs <code>{task.check}</code>. Your folder is not
+      touched.
+    </>
+  ) : (
+    <>
+      {what} writes this to the safe copy. No check command is set, so nothing is run. Your folder
+      is not touched.
+    </>
+  );
+}
+
 function CodeBody(props: PanelProps) {
   const { task, step, output, onDone, onWide } = props;
   const { details, error: missing } = useDetails(task, step);
@@ -339,137 +479,188 @@ function CodeBody(props: PanelProps) {
     void run(() => post(`tasks/${task.id}/message`, { text, step: step.id }));
   const needs = step.needs.flatMap((id) => task.steps.filter((other) => other.id === id));
   const users = task.steps.filter((other) => other.needs.includes(step.id) && other.id !== "check");
-  const links = (
+  const check = users.length === 0 ? task.steps.filter((other) => other.id === "check") : [];
+  const deps = (
     <>
-      {needs.length + users.length > 0 && (
-        <p className="dim links">
-          {needs.length > 0 && "Needs "}
-          <Links steps={needs} onSelect={props.onSelect} />
-          {needs.length > 0 && users.length > 0 && ". "}
-          {users.length > 0 && "Used by "}
-          <Links steps={users} onSelect={props.onSelect} />
-        </p>
+      {needs.length + users.length + check.length > 0 && (
+        <div className="deps">
+          {needs.length > 0 && <span>Needs</span>}
+          <Links steps={needs} task={task} onSelect={props.onSelect} />
+          {users.length + check.length > 0 && <span className="used">Used by</span>}
+          <Links steps={[...users, ...check]} task={task} onSelect={props.onSelect} />
+          <span className="space" />
+          <button className="link" onClick={props.onShowLine}>
+            Show in chat
+          </button>
+        </div>
       )}
       {step.checked && <p className="dim">The agent checked: {step.checked}</p>}
     </>
   );
   const talk = (
-    <Note open="Ask about this step" id="talk" send="Ask" hint="A question or a wish. It decides nothing." busy={busy} onSend={ask} />
+    <Note
+      open="Ask about this step"
+      id="talk"
+      send="Ask"
+      quiet
+      hint="A question or a wish. It decides nothing."
+      busy={busy}
+      onSend={ask}
+    />
   );
 
   if (!step.revision)
     return (
       <>
-        <h3>Plan</h3>
-        <pre className="sketch">{step.note || "No sketch yet."}</pre>
-        {step.paths.length > 0 && <p className="dim">{step.paths.join(", ")}</p>}
-        {links}
-        <Foot>{talk}</Foot>
-        <Problem text={error} />
+        <div className="pbody">
+          {deps}
+          <h3>Plan</h3>
+          <pre className="sketch">{step.note || "No sketch yet."}</pre>
+          {step.paths.length > 0 && (
+            <>
+              <h3>Files it is expected to change</h3>
+              <ul className="filelist">
+                {step.paths.map((path) => (
+                  <li key={path}>
+                    <span className="fname">{path}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {step.status === "working" && <Output title={task.building || "Writing"} text={output} />}
+          <Problem text={error} />
+        </div>
+        <ActionBar
+          what={
+            !task.started
+              ? null
+              : step.status === "working"
+                ? "Claude Code is writing this and running its check in the safe copy."
+                : "Claude Code writes this when the steps it needs are kept."
+          }
+        >
+          {talk}
+        </ActionBar>
       </>
     );
   const isRoot = redoing && task.redo?.roots.includes(step.id);
+  const files = editing ? start.files : later ? (details?.files ?? []) : start.files;
+  const counts = countFiles(details ? (later ? details.files : details.files) : []);
+  const fileCount = details ? (later ? details.files : details.files).length : 0;
+
+  let what: ReactNode = null;
+  if (isRoot && !editing)
+    what = "Accept keeps your edit and everything it changed, if the check passes. Undo all puts every step back.";
+  else if (waiting) what = <AcceptSentence task={task} what={draft.dirty ? "Accept with my edits" : "Accept"} />;
+  else if (failed)
+    what = editing ? (
+      <AcceptSentence task={task} what="Save my edit and check" />
+    ) : (
+      "The check failed, so the last good version is kept. Fix it yourself, keep it as it is, or ask the agent."
+    );
+  else if (later && editing) what = <AcceptSentence task={task} what="Apply edit" />;
+  else if (step.status === "working")
+    what = "Claude Code is writing this and running its check in the safe copy.";
+  if (draft.dirty && !isRoot) what = <>{what} Your edit is kept until you send it.</>;
+
   return (
     <>
-      <p className="plain">{step.note}</p>
-      {links}
-      <FoundList step={step} />
-      {step.status === "working" && <Output title={task.building} text={output} />}
-      {failed && <Output title="Why the check failed" text={details?.output ?? ""} />}
-      {!details && !missing && <p className="dim">Loading…</p>}
-      {draft.dropped && (
-        <div className="note bad" role="alert">
-          The step changed, so your unsent edit was dropped. Its text:
-          {Object.entries(draft.dropped).map(([path, edit]) => (
-            <details key={path}>
-              <summary>{path}</summary>
-              <pre className="output">{edit.new}</pre>
-            </details>
-          ))}
-          <div className="row">
-            <button onClick={draft.forget}>I have it</button>
+      <div className="pbody">
+        {step.note && <p className="plain desc">{step.note}</p>}
+        {deps}
+        <FoundList step={step} />
+        {step.status === "working" && <Output title={task.building || "Writing"} text={output} />}
+        {failed && <Output title="Why the check failed" text={details?.output ?? ""} bad />}
+        {!details && !missing && <p className="dim">Loading…</p>}
+        {draft.dropped && (
+          <div className="note bad" role="alert">
+            The step changed, so your unsent edit was dropped. Its text:
+            {Object.entries(draft.dropped).map(([path, edit]) => (
+              <details key={path}>
+                <summary>{path}</summary>
+                <pre className="output">{edit.new}</pre>
+              </details>
+            ))}
+            <div className="row">
+              <button onClick={draft.forget}>I have it</button>
+            </div>
           </div>
-        </div>
-      )}
-      {isRoot && !editing && <RedoSummary {...props} details={details} />}
-      {!isRoot && redoing && (details?.redo_files.length ?? 0) > 0 && !editing && (
-        <>
-          <h3>{step.cause === "added" ? "Added by your edit" : "Changed by your edit"}</h3>
-          <Editors
-            task={task.id}
-            files={details?.redo_files ?? []}
-            editing={false}
-            onChange={() => undefined}
-            onOther={() => undefined}
-          />
-        </>
-      )}
-      {(editing || !redoing || !details?.redo_files.length) && (
-        <>
-          {editing && <h3>Change the new code. Removed lines stay as they are.</h3>}
-          <Editors
-            key={editing ? start.version : version}
-            task={task.id}
-            files={editing ? start.files : later ? (details?.files ?? []) : start.files}
-            editing={editing}
-            onChange={(path, text) => {
-              const file = base.find((known) => known.path === path);
-              const seen = file ? (later || failed ? file.new : file.old) : draft.changed[path]?.seen;
-              draft.set(path, seen ?? null, text);
-            }}
-            onOther={(files) => {
-              for (const file of files) draft.set(file.path, file.seen, file.new);
-            }}
-          />
-        </>
-      )}
-      <Problem text={missing || error} />
-      <Foot>
+        )}
+        {isRoot && !editing && <RedoSummary {...props} details={details} />}
+        {!isRoot && redoing && (details?.redo_files.length ?? 0) > 0 && !editing && (
+          <>
+            <h3>{step.cause === "added" ? "Added by your edit" : "Changed by your edit"}</h3>
+            <Editors
+              task={task.id}
+              files={details?.redo_files ?? []}
+              editing={false}
+              onChange={() => undefined}
+              onOther={() => undefined}
+            />
+          </>
+        )}
+        {(editing || !redoing || !details?.redo_files.length) && (
+          <>
+            {details && !editing && fileCount > 0 && (
+              <div className="filesum">
+                <h3>
+                  {fileCount} {fileCount === 1 ? "file" : "files"}
+                </h3>
+                <CountsView counts={counts} />
+              </div>
+            )}
+            {editing && <h3>Change the new code. Removed lines stay as they are.</h3>}
+            <Editors
+              key={editing ? start.version : version}
+              task={task.id}
+              files={files}
+              editing={editing}
+              onChange={(path, text) => {
+                const file = base.find((known) => known.path === path);
+                const seen = file ? (later || failed ? file.new : file.old) : draft.changed[path]?.seen;
+                draft.set(path, seen ?? null, text);
+              }}
+              onOther={(changed) => {
+                for (const file of changed) draft.set(file.path, file.seen, file.new);
+              }}
+            />
+          </>
+        )}
+        <Problem text={missing || error} />
+        {step.status === "done" && step.result && step.result !== "not run" && (
+          <details className="outblock">
+            <summary>Check output</summary>
+            <pre className="output">{details?.output}</pre>
+          </details>
+        )}
+      </div>
+      <ActionBar what={what}>
         {isRoot && !editing && (
           <RedoButtons task={task} count={details?.caused.length ?? 0} onDone={onDone} />
         )}
-        {waiting && (
+        {canEdit && !(isRoot && !editing) && (
           <button
-            className="go"
-            id="accept"
-            title="Shift+A"
-            disabled={busy || !details}
-            onClick={() => void accept()}
+            id="edit"
+            className="large"
+            title="E"
+            aria-keyshortcuts="E"
+            aria-pressed={editing}
+            onClick={() => setEditing(!editing)}
           >
-            {draft.dirty ? "Accept with my edits" : "Accept"}
-          </button>
-        )}
-        {failed && (
-          <button className="go" disabled={busy || !draft.dirty} onClick={() => void accept()}>
-            Save my edit and check
-          </button>
-        )}
-        {later && editing && (
-          <button
-            className="go"
-            disabled={busy || !draft.dirty}
-            onClick={() => void act("edit", { edits: draft.changed })}
-          >
-            Apply edit
-          </button>
-        )}
-        {canEdit && (
-          <button id="edit" title="E" aria-pressed={editing} onClick={() => setEditing(!editing)}>
             {editing ? "Stop editing" : "Edit"}
+            {!editing && <Kbd>E</Kbd>}
           </button>
         )}
-        {waiting && (
+        {waiting && !editing && (
           <Note open="Ask for a change" id="reject" send="Send back" busy={busy} onSend={reject} />
         )}
-        {failed && (
-          <>
-            <Note open="Ask the agent to fix it" id="reject" send="Send" busy={busy} onSend={reject} />
-            <button disabled={busy} onClick={() => void act("keep", {})}>
-              Keep it and go on
-            </button>
-          </>
+        {failed && !editing && (
+          <button className="large" disabled={busy} onClick={() => void act("keep", {})}>
+            Keep it and go on
+          </button>
         )}
-        {later && !editing && (
+        {later && !editing && !isRoot && (
           <Note
             open="Reopen"
             id="reject"
@@ -478,28 +669,65 @@ function CodeBody(props: PanelProps) {
             onSend={(text) => void act("reopen", { text })}
           />
         )}
-        {talk}
-        {draft.dirty && <span className="dim">Your edit is kept until you send it.</span>}
-      </Foot>
-      {step.status === "done" && step.result && step.result !== "not run" && (
-        <details>
-          <summary>Check output</summary>
-          <pre className="output">{details?.output}</pre>
-        </details>
-      )}
+        {!(isRoot && !editing) && talk}
+        <span className="space" />
+        {waiting && (
+          <button
+            className="go large wide-default"
+            id="accept"
+            title="Shift+A"
+            aria-keyshortcuts="Shift+A"
+            disabled={busy || !details}
+            onClick={() => void accept()}
+          >
+            {draft.dirty ? "Accept with my edits" : "Accept"}
+            <Kbd>⇧A</Kbd>
+          </button>
+        )}
+        {failed && editing && (
+          <button className="go large wide-default" disabled={busy || !draft.dirty} onClick={() => void accept()}>
+            Save my edit and check
+          </button>
+        )}
+        {failed && !editing && (
+          <Note
+            open="Ask the agent to fix it"
+            id="reject"
+            send="Send"
+            primary
+            busy={busy}
+            onSend={reject}
+          />
+        )}
+        {later && editing && (
+          <button
+            className="go large wide-default"
+            disabled={busy || !draft.dirty}
+            onClick={() => void act("edit", { edits: draft.changed })}
+          >
+            Apply edit
+          </button>
+        )}
+      </ActionBar>
     </>
   );
 }
 
-function Links({ steps, onSelect }: { steps: Step[]; onSelect: (id: string) => void }) {
-  return steps.map((step, index) => (
-    <span key={step.id}>
-      {index > 0 && ", "}
-      <button className="link" onClick={() => onSelect(step.id)}>
-        {step.title}
+/** Steps as chips: the same station and words as on the rail. */
+function Links(props: { steps: Step[]; task: Task; onSelect: (id: string) => void }) {
+  const turn = new Set(yourTurn(props.task).map((one) => one.id));
+  return props.steps.map((step) => {
+    const number = numberOf(step, props.task).trim();
+    return (
+      <button key={step.id} className="chip" onClick={() => props.onSelect(step.id)}>
+        <Station kind={stationOf(step, props.task, turn)} size="tiny" />
+        {step.type !== "check" && (
+          <span className="kind">{step.type === "code" ? `Step ${number}` : TYPE_NAMES[step.type]}</span>
+        )}
+        <span className="clip">{step.title}</span>
       </button>
-    </span>
-  ));
+    );
+  });
 }
 
 /** Code this step's change reaches, and what the agent made of it. */
@@ -552,20 +780,25 @@ function RedoSummary(props: PanelProps & { details: Details | null }) {
       </h3>
       {details.caused.map((other) => (
         <div key={other.id} className="item">
-          <button className="link" onClick={() => props.onSelect(other.id)}>
-            <b>{other.title}</b>
-          </button>{" "}
-          <span className="dim">
-            {other.cause === "added" ? "added" : other.was_accepted ? "was accepted" : "changed"}
-          </span>
-          {other.label && <span className="tag">{other.label}</span>}
+          <div className="row">
+            <button className="link" onClick={() => props.onSelect(other.id)}>
+              <b>{other.title}</b>
+            </button>
+            <span className="dim">
+              {other.cause === "added" ? "added" : other.was_accepted ? "was accepted" : "changed"}
+            </span>
+            {other.label && <span className="tag">{other.label}</span>}
+          </div>
           <Editors task={task.id} files={other.files} editing={false} onChange={none} onOther={none} />
         </div>
       ))}
       {redo.state === "failed" && (
-        <p className="note bad">The check fails with this edit. The last good version is kept.</p>
+        <p className="note bad with">
+          <Station kind="fail" />
+          <span>The check fails with this edit. The last good version is kept.</span>
+        </p>
       )}
-      {redo.state === "failed" && <Output title="Why" text={details.output} />}
+      {redo.state === "failed" && <Output title="Why" text={details.output} bad />}
     </div>
   );
 }
@@ -580,32 +813,34 @@ function RedoButtons({ task, count, onDone }: { task: Task; count: number; onDon
   };
   return (
     <>
+      <button className="large" disabled={busy} onClick={() => void act("undo")}>
+        Undo all
+      </button>
+      {redo.state === "failed" && (
+        <button className="large" disabled={busy} onClick={() => void act("keep")}>
+          Keep it and go on
+        </button>
+      )}
       <Problem text={error} />
-        <button
-          className="go"
-          id="accept"
-          title="Shift+A"
-          disabled={busy || !ready}
-          onClick={() => void act("accept")}
-        >
-          {redo.state === "checking"
-            ? "Checking…"
-            : !ready
-              ? "Updating…"
-              : redo.state === "failed"
-                ? "Check again"
-                : count
-                  ? `Accept edit and ${count} ${count === 1 ? "change" : "changes"}`
-                  : "Accept edit"}
-        </button>
-        {redo.state === "failed" && (
-          <button disabled={busy} onClick={() => void act("keep")}>
-            Keep it and go on
-          </button>
-        )}
-        <button disabled={busy} onClick={() => void act("undo")}>
-          Undo all
-        </button>
+      <span className="space" />
+      <button
+        className="go large wide-default"
+        id="accept"
+        title="Shift+A"
+        aria-keyshortcuts="Shift+A"
+        disabled={busy || !ready}
+        onClick={() => void act("accept")}
+      >
+        {redo.state === "checking"
+          ? "Checking…"
+          : !ready
+            ? "Updating…"
+            : redo.state === "failed"
+              ? "Check again"
+              : count
+                ? `Accept edit and ${count} ${count === 1 ? "change" : "changes"}`
+                : "Accept edit"}
+      </button>
     </>
   );
 }

@@ -34,7 +34,8 @@ import {
   tooltips,
 } from "@codemirror/view";
 import { classHighlighter } from "@lezer/highlight";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { countLines, CountsView, tagOf } from "./counts";
 import { get, post } from "./api";
 import { rename, show, usesOf, type Session, type Use } from "./session";
 import type { FileChange } from "./types";
@@ -217,8 +218,8 @@ export function CodeDiff(props: EditorProps) {
           unifiedMergeView({
             original: file.old ?? "",
             mergeControls: false,
-            highlightChanges: false,
-            gutter: true,
+            highlightChanges: true,
+            gutter: false,
             ...(editable ? {} : { collapseUnchanged: { margin: 3, minSize: 6 } }),
           }),
           EditorState.readOnly.of(!editable),
@@ -267,22 +268,24 @@ export function CodeDiff(props: EditorProps) {
     }
   }, [ready, session, file, editable, props.task]);
 
+  const counts = useMemo(() => countLines(file.old, file.new), [file.old, file.new]);
   if (file.source)
     return (
-      <div className="file">
-        <div className="path">
-          <code>{file.path}</code>
-          <span className="dim">Not text, {Math.ceil(file.size / 1024)} KB</span>
+      <section className="diff">
+        <div className="fh">
+          <span className="fname clip">{file.path}</span>
+          <span className="tag">Not text, {Math.ceil(file.size / 1024)} KB</span>
         </div>
-      </div>
+      </section>
     );
   return (
-    <div className="file">
-      <div className="path">
-        <code>{file.path}</code>
-        <span className="dim">
-          {file.old === null ? "New file" : file.new === null ? "Deleted" : ""}
+    <section className="diff">
+      <div className="fh">
+        <span className="fname clip" title={file.path}>
+          {file.path}
         </span>
+        <span className="tag">{tagOf(file)}</span>
+        <CountsView counts={counts} />
       </div>
       {asking !== null && (
         <form
@@ -316,7 +319,7 @@ export function CodeDiff(props: EditorProps) {
       )}
       {uses && session && (
         <div className="uses" role="region" aria-label="Uses">
-          <div className="path">
+          <div className="fh">
             <span>{uses.length} uses</span>
             <button className="quiet" onClick={() => setUses(null)}>
               Close
@@ -345,7 +348,7 @@ export function CodeDiff(props: EditorProps) {
         ref={holder}
         className={`code ${file.old === null ? "added" : ""} ${file.new === null ? "gone" : ""} ${editable ? "editing" : ""}`}
       />
-    </div>
+    </section>
   );
 }
 

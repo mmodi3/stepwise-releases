@@ -157,22 +157,25 @@ def test_the_whole_flow(page: Page, repo: Path) -> None:
     says(page, "check", "Passed")
     assert not (repo / "shout.py").exists()
 
-    page.get_by_role("button", name="Apply to my folder").click()
+    # Apply is in the toolbar always, and on the finished panel as its default.
+    expect(side.get_by_role("button", name="Apply to my folder")).to_be_visible()
+    toolbar = page.get_by_role("banner")
+    toolbar.get_by_role("button", name="Apply to my folder").click()
     dialog = page.get_by_role("dialog")
     dialog.get_by_role("button", name="Apply to my folder").click()
     expect(dialog).to_contain_text("shout.py")
     dialog.get_by_role("button", name="Close").click()
-    expect(page.get_by_role("button", name="Apply to my folder")).to_be_disabled()
+    expect(toolbar.get_by_role("button", name="Apply to my folder")).to_be_disabled()
+    expect(page.locator("#saved")).to_have_text("Applied to your folder")
+    expect(side).to_contain_text("Applied to")
     shot(page, "ready")
-    page.get_by_role("button", name="Use the light look").click()
-    shot(page, "ready-light")
     assert (repo / "shout.py").read_text().endswith("# mine")
     assert "hello" in (repo / "app.py").read_text()
 
     # A reload, and the list of tasks, both lead back here.
     page.reload()
     says(page, "shout", "Passed with your edit")
-    page.get_by_role("link", name="Stepwise").click()
+    page.get_by_role("link", name="All tasks").click()
     expect(page.get_by_text("Applied", exact=True)).to_be_visible()
     page.get_by_text("Applied", exact=True).click()
     expect(box(page, "shout")).to_be_visible()
@@ -214,10 +217,11 @@ def test_reject_and_local_changes(page: Page, repo: Path) -> None:
     side.get_by_role("button", name="Accept").click()
     expect(page.locator("#saved")).to_have_text("Saved, not checked")
     (repo / "app.py").write_text("def greet():\n    return 'mine'\n")
-    page.get_by_role("button", name="Apply to my folder").click()
+    page.get_by_role("banner").get_by_role("button", name="Apply 1 of 2 steps").click()
     dialog = page.get_by_role("dialog")
     dialog.get_by_role("button", name="Apply to my folder").click()
     expect(dialog).to_contain_text("nothing was changed")
+    expect(dialog.get_by_role("button", name="Try again")).to_be_visible()
     assert "mine" in (repo / "app.py").read_text()
     assert "'hi'" in (repo / "test_app.py").read_text()
 
@@ -442,7 +446,7 @@ def test_the_plan_is_edited_on_the_map(page: Page, repo: Path) -> None:
 def test_delete_a_task_after_asking(page: Page, repo: Path) -> None:
     begin(page, repo, "ask me", "")
     expect(box(page, "tone")).to_be_visible()
-    page.get_by_role("link", name="Stepwise").click()
+    page.get_by_role("link", name="All tasks").click()
     page.get_by_role("button", name="Delete ask me").click()
     asked = page.get_by_role("dialog")
     asked.get_by_role("button", name="Keep it").click()
@@ -477,7 +481,10 @@ def test_who_must_act_is_clear_at_any_size(page: Page, repo: Path, count: int) -
     expect(box(page, "s0")).to_be_in_viewport()
     assert page.locator(".decided").count() == count // 4
     shot(page, f"p45-graph-{count}-dark")
-    page.get_by_role("button", name="Use the light look").click()
+    page.keyboard.press("ControlOrMeta+,")  # the theme is in Settings
+    page.get_by_role("group", name="Theme", exact=True).get_by_role("button", name="Light").click()
+    page.keyboard.press("Escape")
+    expect(box(page, "s0")).to_be_visible()
     shot(page, f"p45-graph-{count}-light")
     page.reload()
     expect(page.locator("html")).to_have_attribute("data-theme", "light")  # remembered
@@ -510,7 +517,9 @@ def test_a_pasted_plan_is_shown_first_and_becomes_boxes(page: Page, repo: Path) 
     page.get_by_label("Your own answer").fill("!")
     side.get_by_role("button", name="Answer", exact=True).click()
     # The answer must be in before Start, or the step waits for it and is never written.
-    expect(side.get_by_role("button", name="Change this decision")).to_be_visible()
+    # Answered, the decision is a row on the rail that says its answer; step 1 opens.
+    graph = page.get_by_label("Graph")
+    expect(graph.get_by_role("button", name=re.compile(r"^Decision, .*, !$"))).to_be_visible()
     page.get_by_role("button", name="Start", exact=True).click()
     greeting = page.locator("button[data-step^=change-the-greeting]")
     expect(greeting).to_contain_text("Needs your review")
